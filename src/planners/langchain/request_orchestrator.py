@@ -52,6 +52,8 @@ OutcomeDecision = Literal["proceed", "clarify", "reject"]
 # Reasons for a reject that is not about the request itself.
 PLANNING_TIMED_OUT = "planning_timed_out"
 PLAN_UNRESOLVED = "plan_unresolved"
+# Anything else that failed while working on the request: not the request's fault.
+ORCHESTRATOR_FAILED = "orchestrator_failed"
 
 
 @dataclass
@@ -2402,12 +2404,8 @@ def orchestrate_visualization_request(
                     }
                 },
             )
-            # Orchestration failed (LLM error, timeout, parsing failure, ...). Retry plan
-            # generation once, skipping the normal triage/readiness checks, when either
-            # the fail-open escape hatch is enabled (a broad opt-in for degraded-mode
-            # operation) or the request clearly looks like a statistical test (a
-            # narrower, always-on resilience case). Either way, a second failure falls
-            # through to the same explicit clarify outcome rather than propagating.
+            # Retry plan generation once, skipping the triage and readiness checks, when the
+            # fail-open escape hatch is on or the request looks like a statistical test.
             should_retry = include_plan and (_ORCHESTRATOR_FAIL_OPEN or _has_statistical_test_signal(question, entities))
             if should_retry:
                 try:
@@ -2430,12 +2428,4 @@ def orchestrate_visualization_request(
                 except Exception:
                     logger.exception("Fallback plan generation failed", extra={"trace_id": trace_id})
 
-            return VisualizationRequestOutcome(
-                decision="clarify",
-                reason="orchestrator_failed",
-                message=(
-                    "I could not produce a valid statistical plan from that request. Please provide a metric, two explicit cohorts (for example two provider groups), and explicit date bounds."
-                    if _has_statistical_test_signal(question, entities)
-                    else "I need a bit more detail before I can continue."
-                ),
-            )
+            return VisualizationRequestOutcome(decision="reject", reason=ORCHESTRATOR_FAILED)

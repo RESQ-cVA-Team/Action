@@ -33,6 +33,7 @@ from src.planners.langchain.llm_errors import LLM_UNAVAILABLE
 from src.planners.langchain.request_orchestrator import (
     _PLANNER_MAX_RETRIES,
     NEWEST_INSTRUCTION,
+    ORCHESTRATOR_FAILED,
     PLAN_UNRESOLVED,
     PLANNING_TIMED_OUT,
     VisualizationRequestOutcome,
@@ -452,6 +453,7 @@ _REASON_TEXT_KEYS = {
     LLM_UNAVAILABLE: "action.visualization.llm_unavailable",
     PLANNING_TIMED_OUT: "action.visualization.planning_timed_out",
     PLAN_UNRESOLVED: "action.visualization.plan_unresolved",
+    ORCHESTRATOR_FAILED: "action.visualization.request_failed",
 }
 
 
