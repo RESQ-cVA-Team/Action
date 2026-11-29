@@ -1961,6 +1961,7 @@ def _apply_decision_safeguards(
     # Deterministic safeguard: reason taxonomy is authoritative. If the model
     # says missing_required_fields but emits reject, normalize to clarify.
     reason_norm = outcome.reason.strip().lower().replace(" ", "_")
+    asked_for_a_test = outcome.answer == "test"
     if outcome.decision == "reject" and reason_norm == "missing_required_fields":
         outcome = VisualizationRequestOutcome(
             decision="clarify",
@@ -2045,16 +2046,19 @@ def _apply_decision_safeguards(
                 missing_fields=corrected_missing,
             )
 
-    # Deterministic safeguard: a bare metric question ("What is my door to
-    # needle time?") gets a default chart from the planner, not a question
-    # about chart type. Only chart_type is covered; a missing metric still
-    # needs the user.
+    # Deterministic safeguard: a chart or number request needs only a metric.
+    # With one present, a claim that a required field is missing (chart type,
+    # test type, time scope, stroke type) is not a question to ask. An
+    # ambiguity is a different reason and keeps its question.
     if (
         outcome.decision == "clarify"
-        and [field.strip().lower() for field in (outcome.missing_fields or [])] == ["chart_type"]
+        and (bool(outcome.missing_fields) or reason_norm == "missing_required_fields")
+        and reason_norm != "ambiguous_request"
         and _entity_present(entities, "metric")
+        and not asked_for_a_test
         and not _has_statistical_test_signal(question, entities)
     ):
+        logger.info("Clarification asks for fields a chart request does not need; proceeding", extra={"missing_fields": outcome.missing_fields})
         return VisualizationRequestOutcome(
             decision="proceed",
             reason="all_required_fields_present",
@@ -2063,23 +2067,6 @@ def _apply_decision_safeguards(
             clarification_options=[],
             missing_fields=[],
         )
-    # Deterministic safeguard: a chart request is not a statistical test.
-    # Observed on the hosted dev: "admission nihss of only patients older
-    # than 60 years" answered "What statistical test would you like to
-    # perform?". Without test wording or a test entity, neither the test
-    # type nor the chart type is a required field.
-    if outcome.decision == "clarify" and outcome.missing_fields and _entity_present(entities, "metric") and not _has_statistical_test_signal(question, entities):
-        claimed = [field.strip().lower() for field in outcome.missing_fields]
-        if "statistical_test_type" in claimed and all(field in {"statistical_test_type", "chart_type"} for field in claimed):
-            logger.info("Clarification asks for a statistical test on a chart request; proceeding", extra={"missing_fields": outcome.missing_fields})
-            return VisualizationRequestOutcome(
-                decision="proceed",
-                reason="all_required_fields_present",
-                message=None,
-                clarification_type=None,
-                clarification_options=[],
-                missing_fields=[],
-            )
 
     # Deterministic safeguard: a quarter, month or year reference ("Q1 2023",
     # "March 2025", "2024") is a valid period, not a malformed date. Read from
