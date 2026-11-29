@@ -23,6 +23,15 @@ class OptionWordsTests(unittest.TestCase):
         entities = {"metric": "DTN", "stroke_type": "ISCHEMIC"}
         self.assertEqual(_metric_from_option_words("DTN for ischemic strokes", entities, None), entities)
 
+    def test_an_option_filter_on_a_previous_plan_stays_a_filter(self) -> None:
+        on_plan = 'Previous chart plan (carry over everything except what the user explicitly changes):\n{"charts": [{"metrics": [{"metric": "DTN"}]}]}\n\nUser\'s newest instruction:\n'
+        for text, entities in [("for ischemic patients", {"stroke_type": "ISCHEMIC"}), ("and for female patients?", {"sex": "FEMALE"})]:
+            self.assertEqual(_metric_from_option_words(on_plan + text, entities, None), entities, text)
+        # Without the previous plan the same words name the metric.
+        self.assertEqual(_metric_from_option_words("How many ischemic strokes did we have?", {"stroke_type": "ISCHEMIC"}, None), {"metric": "STROKE_TYPE"})
+        # An option no filter reads is still the metric on top of a previous plan.
+        self.assertEqual(_metric_from_option_words(on_plan + "What percentage of my patients had a CT scan?", {}, None), {"metric": "IMAGING_TYPE"})
+
     def test_only_the_users_words_are_read(self) -> None:
         edit = 'Previous chart plan (carry over everything except what the user explicitly changes):\n{"categories": ["ct"]}\n\nUser\'s newest instruction:\nShow it per quarter'
         self.assertEqual(_metric_from_option_words(edit, {}, None), {})

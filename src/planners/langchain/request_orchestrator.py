@@ -575,6 +575,8 @@ _GENERIC_OPTION_NAMES = {"yes", "no", "other", "none", "unknown", "unknown or ot
 # The filter entity that names an option of these metrics: counting that
 # option, it is not a filter, or its share would be 100 percent.
 _OPTION_FILTER_ENTITY = {"SEX": "sex", "STROKE_TYPE": "stroke_type"}
+# Separates the previous plan a follow-up is shown on from the message itself.
+NEWEST_INSTRUCTION = "User's newest instruction:"
 
 
 @lru_cache(maxsize=8)
@@ -610,7 +612,7 @@ def _names(language: Optional[str]) -> List[tuple[re.Pattern[str], str, Dict[str
 def _user_words(question: str) -> str:
     """The user's own words in a planner question: not the previous plan an
     edit is shown with, nor what the assistant asked in a clarification."""
-    text = (question or "").split("User's newest instruction:")[-1]
+    text = (question or "").split(NEWEST_INSTRUCTION)[-1]
     return "\n".join(line for line in text.splitlines() if not line.startswith("The assistant asked:"))
 
 
@@ -642,7 +644,10 @@ def _metric_from_option_words(question: str, entities: Dict[str, Any], language:
     chart of stroke unit or intensive care", which NLU missed), or names
     options of one metric and no metric ("How many of my patients had CT
     imaging?"), is about that metric. For options, a filter entity naming the
-    option is dropped, since the option is what is counted."""
+    option is dropped, since the option is what is counted. On top of a
+    previous plan, an option read as a filter ("for ischemic patients") stays
+    that filter; a message the decision stage does not judge an edit is
+    judged again without the previous plan."""
     if _entity_present(entities, "metric"):
         return entities
     metrics, options = _names_in_question(question, language)
@@ -651,7 +656,10 @@ def _metric_from_option_words(question: str, entities: Dict[str, Any], language:
     if len(options) != 1:
         return entities
     (code,) = options
-    out = {key: value for key, value in entities.items() if key != _OPTION_FILTER_ENTITY.get(code)}
+    filter_key = _OPTION_FILTER_ENTITY.get(code)
+    if filter_key and _entity_present(entities, filter_key) and NEWEST_INSTRUCTION in (question or ""):
+        return entities
+    out = {key: value for key, value in entities.items() if key != filter_key}
     out["metric"] = code
     return out
 
