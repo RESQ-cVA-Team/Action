@@ -4,7 +4,6 @@ import json
 import logging
 import time
 import re
-from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -29,7 +28,7 @@ from src.domain.langchain.schema import (
     TimeSemanticsSpec,
     ValueSpec,
 )
-from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, is_llm_service_error
+from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm
 from src.planners.langchain.pipeline import (
     _PLANNER_REQUEST_TIMEOUT_SECONDS,
@@ -42,7 +41,8 @@ from src.planners.langchain.prompt_loader import load_prompt_text
 from src.shared import ssot_loader
 from src.util import env as env_util
 from src.util.llm_usage import record_llm_call
-from src.util.logging_utils import bind_current_context, log_context
+from src.util.logging_utils import log_context
+from src.util.timeouts import call_with_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +227,7 @@ def _get_llm() -> Optional[Any]:
         if _llm is not None:
             return _llm
         try:
-            _llm = create_chat_llm(temperature=_ORCHESTRATOR_TEMPERATURE)
+            _llm = create_chat_llm(temperature=_ORCHESTRATOR_TEMPERATURE, timeout=_ORCHESTRATOR_TIMEOUT_SECONDS)
         except Exception:
             logger.exception(
                 "Failed to initialize LLM request orchestrator",
@@ -287,14 +287,11 @@ def _extract_json_object(text: str) -> Dict[str, Any]:
 
 def _invoke_chain(chain: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
     started_at = time.monotonic()
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(bind_current_context(chain.invoke), payload)
-        try:
-            response = future.result(timeout=_ORCHESTRATOR_TIMEOUT_SECONDS)
-        except FuturesTimeoutError as exc:
-            future.cancel()
-            record_llm_call("decision", started_at)
-            raise TimeoutError(f"Orchestrator timed out after {_ORCHESTRATOR_TIMEOUT_SECONDS:.1f}s") from exc
+    try:
+        response = call_with_timeout(chain.invoke, payload, timeout=_ORCHESTRATOR_TIMEOUT_SECONDS)
+    except FuturesTimeoutError as exc:
+        record_llm_call("decision", started_at)
+        raise LLMTimeoutError(f"The decision stage got no answer within {_ORCHESTRATOR_TIMEOUT_SECONDS:.1f}s") from exc
     record_llm_call("decision", started_at, response)
 
     return _extract_json_object(_extract_text(response))
@@ -322,13 +319,10 @@ def _generate_plan_with_timeout(
             answer=answer,
         )
 
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(bind_current_context(_call_plan_gen))
-        try:
-            return future.result(timeout=_PLAN_GENERATION_TIMEOUT_SECONDS)
-        except FuturesTimeoutError as exc:
-            future.cancel()
-            raise TimeoutError(f"Plan generation timed out after {_PLAN_GENERATION_TIMEOUT_SECONDS:.1f}s for question: {question[:50]}") from exc
+    try:
+        return call_with_timeout(_call_plan_gen, timeout=_PLAN_GENERATION_TIMEOUT_SECONDS)
+    except FuturesTimeoutError as exc:
+        raise TimeoutError(f"Plan generation timed out after {_PLAN_GENERATION_TIMEOUT_SECONDS:.1f}s for question: {question[:50]}") from exc
 
 
 def _chart_types() -> List[str]:
