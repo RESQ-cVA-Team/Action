@@ -12,6 +12,7 @@ from src.domain.dto.analytics.statistical_test import StatisticalTestResult
 from src.domain.dto.charts.types import ChartPoint, ChartSeries
 from src.domain.graphql.request import DataOrigin, GraphQLQueryRequest, TimePeriod
 from src.domain.langchain.schema import (
+    CohortSpec,
     AnalysisPlan,
     AnalysisSemanticsSpec,
     AndFilter,
@@ -22,6 +23,7 @@ from src.domain.langchain.schema import (
     MeasureSemanticsSpec,
     MetricSpec,
     OriginScopeSpec,
+    SexFilter,
     SplitSpec,
     StatisticalTestSpec,
 )
@@ -181,7 +183,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
     def test_mann_whitney_missing_distinct_cohorts_message_is_actionable(self) -> None:
         test = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
-            metrics=[MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]))],
+            metrics=[CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]))],
             filters=AndFilter(
                 and_=[
                     DateFilter(operator="GE", value="2023-01-01"),
@@ -207,8 +209,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         test = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                MetricSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="mine", label="Male")),
-                MetricSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="provider_name", value="Hospital 1", label="Female")),
+                CohortSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="mine", label="Male")),
+                CohortSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="provider_name", value="Hospital 1", label="Female")),
             ],
             filters=AndFilter(and_=[DateFilter(operator="GE", value="2023-01-01"), DateFilter(operator="LE", value="2023-12-31")]),
         )
@@ -218,12 +220,39 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
 
         self.assertEqual(err.exception.reason, "missing_statistical_cohorts")
 
+    def test_mann_whitney_compares_groups_of_patients_by_their_filters(self) -> None:
+        origin = DataOriginSpec(providerId=[1])
+        dates = [DateFilter(operator="GE", value="2025-01-01"), DateFilter(operator="LE", value="2025-12-31")]
+        test = StatisticalTestSpec(
+            test_type="MANN_WHITNEY_U_TEST",
+            metrics=[
+                CohortSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="mine", label="My hospital"), filters=SexFilter(value="MALE")),
+                CohortSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="mine", label="My hospital"), filters=SexFilter(value="FEMALE")),
+            ],
+            filters=AndFilter(and_=dates),
+        )
+        result = StatisticalTestResult(test_type="MANN_WHITNEY_U_TEST", status="success", details={"cohort_a_size": 10, "cohort_b_size": 12})
+
+        with (
+            patch.object(plan_executor, "_translate_mann_whitney_metrics", return_value=["DTN"]),
+            patch.object(plan_executor, "_execute_mann_whitney_query", return_value=[result]) as query,
+        ):
+            plan_executor._execute_mann_whitney_test(test=test, user_sub="user-1", trace_id="trace-1")
+
+        sent = query.call_args.kwargs
+        self.assertEqual((sent["label_a"], sent["label_b"]), ("My hospital, sex = male", "My hospital, sex = female"))
+        for key, sex in (("cohort_filter_a", "MALE"), ("cohort_filter_b", "FEMALE")):
+            children = plan_executor._serialize_case_filter_input(sent[key])["node"]["children"]
+            leaves = [child["leaf"] for child in children if "leaf" in child] + [leaf["leaf"] for child in children if "node" in child for leaf in child["node"]["children"]]
+            self.assertIn({"enumCaseFilter": {"sexType": {"values": [sex], "contains": True}}}, leaves)
+            self.assertEqual(sum("dateCaseFilter" in leaf for leaf in leaves), 2)
+
     def test_mann_whitney_returns_clarification_when_no_cohort_rows_exist(self) -> None:
         test = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
             ],
             filters=AndFilter(
                 and_=[
@@ -260,7 +289,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         with self.assertRaises(ValidationError) as err:
             StatisticalTestSpec(
                 test_type="MANN_WHITNEY_U_TEST",
-                metrics=[MetricSpec(metric="DTN")],
+                metrics=[CohortSpec(metric="DTN")],
                 group_by=[GroupBySex(categories=["MALE", "FEMALE"])],
             )
 
@@ -272,8 +301,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
-                        MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
+                        CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
+                        CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
                     ],
                 )
             ]
@@ -298,8 +327,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
-                        MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
+                        CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
+                        CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
                     ],
                 )
             ]
@@ -660,8 +689,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         test_a = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
             ],
             filters=AndFilter(
                 and_=[
@@ -673,8 +702,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         test_b = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
             ],
             filters=AndFilter(
                 and_=[
@@ -717,8 +746,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         test_a = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
             ],
             filters=AndFilter(
                 and_=[
@@ -730,8 +759,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         test_b = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
             ],
             filters=AndFilter(
                 and_=[
@@ -754,8 +783,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         test = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1853])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1853])),
             ],
             filters=AndFilter(
                 and_=[
@@ -786,8 +815,8 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         test = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
             ],
             filters=AndFilter(
                 and_=[

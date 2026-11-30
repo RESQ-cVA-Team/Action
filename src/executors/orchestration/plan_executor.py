@@ -19,7 +19,7 @@ from src.domain.graphql.request import IntegerFilter as GQLIntegerFilter
 from src.domain.graphql.request import LogicalFilter as GQLLogicalFilter
 from src.domain.graphql.request import SexFilter as GQLSexFilter
 from src.domain.graphql.request import StrokeFilter as GQLStrokeFilter
-from src.domain.graphql.request import TimePeriod, default_time_bounds
+from src.domain.graphql.request import TimePeriod, create_and_filter, default_time_bounds
 from src.domain.graphql.response import Metric
 from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTestSpec, ValueSpec
 from src.executors.graphql.client import GraphQLProxyClient
@@ -238,14 +238,37 @@ def _serialize_case_filter_input(filter_obj: Optional[Any]) -> Optional[Dict[str
     )
 
 
+def _cohort_filters(metric: Optional[Any]) -> Optional[Dict[str, Any]]:
+    filters = getattr(metric, "filters", None)
+    return filters.model_dump(exclude_none=True) if filters is not None else None
+
+
 def _has_distinct_metric_cohorts(metric_a: Optional[Any], metric_b: Optional[Any]) -> bool:
-    """Whether two resolved test entries query different data. Only their data
-    origins say: scopes that resolve alike and labels name the same data."""
+    """Whether two resolved test entries query different data: different data
+    origins, or different patients by their filters. Scopes that resolve alike
+    and labels name the same data."""
     origin_a = getattr(metric_a, "data_origin", None)
     origin_b = getattr(metric_b, "data_origin", None)
     if origin_a is None or origin_b is None:
         return False
-    return bool(origin_a.model_dump(exclude_none=True) != origin_b.model_dump(exclude_none=True))
+    return bool(origin_a.model_dump(exclude_none=True) != origin_b.model_dump(exclude_none=True) or _cohort_filters(metric_a) != _cohort_filters(metric_b))
+
+
+def _cohort_case_filter(base_filter: Optional[Any], metric: Optional[Any]) -> Optional[Any]:
+    """The test's filters and the cohort's own."""
+    own = to_gql_filter(getattr(metric, "filters", None))
+    if own is None or base_filter is None:
+        return own if own is not None else base_filter
+    return create_and_filter(base_filter, own)
+
+
+def _cohort_label(metric: Optional[Any], fallback: str) -> str:
+    """The cohort's scope label and the patients its filters keep."""
+    scope = getattr(metric, "origin_scope", None)
+    scope_label = scope.label.strip() if scope is not None and scope.label and scope.label.strip() else None
+    filters = getattr(metric, "filters", None)
+    patients = format_filter_text(filters, include_date=False) if filters is not None else None
+    return ", ".join(part for part in (scope_label, patients) if part) or fallback
 
 
 def _translate_mann_whitney_metrics(metrics: List[Any], trace_id: str) -> List[str]:
@@ -666,11 +689,6 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
     metric_b = metrics[1] if len(metrics) > 1 else None
     metric_a_origin = metric_a.data_origin if metric_a is not None else None
     metric_b_origin = metric_b.data_origin if metric_b is not None else None
-    metric_a_scope = metric_a.origin_scope if metric_a is not None else None
-    metric_b_scope = metric_b.origin_scope if metric_b is not None else None
-
-    cohort_filter_a = base_filter
-    cohort_filter_b = base_filter
 
     if not _has_distinct_metric_cohorts(metric_a, metric_b):
         raise VisualizationExecutionError(
@@ -683,8 +701,8 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
         )
     data_origin_payload_a: Dict[str, Any] = cast(Any, metric_a_origin).model_dump(by_alias=True, exclude_none=True)
     data_origin_payload_b: Dict[str, Any] = cast(Any, metric_b_origin).model_dump(by_alias=True, exclude_none=True)
-    label_a = metric_a_scope.label.strip() if metric_a_scope is not None and metric_a_scope.label and metric_a_scope.label.strip() else "Cohort A"
-    label_b = metric_b_scope.label.strip() if metric_b_scope is not None and metric_b_scope.label and metric_b_scope.label.strip() else "Cohort B"
+    label_a = _cohort_label(metric_a, "Cohort A")
+    label_b = _cohort_label(metric_b, "Cohort B")
 
     start_bound, end_bound = _collect_date_bounds(base_filter)
     if start_bound is None or end_bound is None:
@@ -704,8 +722,8 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
         data_origin_payload_b=data_origin_payload_b,
         time_period_payload_a=time_period_payload,
         time_period_payload_b=time_period_payload,
-        cohort_filter_a=cohort_filter_a,
-        cohort_filter_b=cohort_filter_b,
+        cohort_filter_a=_cohort_case_filter(base_filter, metric_a),
+        cohort_filter_b=_cohort_case_filter(base_filter, metric_b),
     )
     return _ensure_mann_whitney_cohort_viability(results, trace_id)
 

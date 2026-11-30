@@ -2,7 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from src.domain.langchain.schema import ChartSpec, GroupBySex, MetricSpec, StatisticalTestSpec
+from src.domain.langchain.schema import ChartSpec, CohortSpec, GroupBySex, MetricSpec, SexFilter, StatisticalTestSpec
 
 
 class SemanticIntentSchemaTests(unittest.TestCase):
@@ -109,11 +109,17 @@ class SemanticIntentSchemaTests(unittest.TestCase):
         with self.assertRaises(ValidationError) as err:
             StatisticalTestSpec(
                 test_type="MANN_WHITNEY_U_TEST",
-                metrics=[MetricSpec(metric="DTN")],
+                metrics=[CohortSpec(metric="DTN")],
                 group_by=[GroupBySex(categories=["MALE", "FEMALE"])],
             )
 
         self.assertIn("do not support group_by", str(err.exception))
+
+    def test_a_cohort_keeps_patients_by_its_filters_and_leaves_dates_to_the_test(self) -> None:
+        cohort = CohortSpec.model_validate({"metric": "DTN", "filters": [{"type": "SexFilter", "value": "female"}]})
+        self.assertEqual(cohort.filters, SexFilter(value="FEMALE"))
+        with self.assertRaisesRegex(ValidationError, "dates go in the test's filters"):
+            CohortSpec.model_validate({"metric": "DTN", "filters": {"type": "DateFilter", "operator": "GE", "value": "2025-01-01"}})
 
 
 if __name__ == "__main__":

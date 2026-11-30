@@ -1,0 +1,55 @@
+{
+  "category": "statistical_tests",
+  "user_utterance": "Is DTN for my hospital different between ischemic strokes and intracerebral hemorrhages? Use a Mann-Whitney test",
+  "entities_detected": {
+    "metric": [
+      "DTN"
+    ],
+    "hospital_scope_reference": [
+      "my hospital"
+    ],
+    "stroke_type": [
+      "ISCHEMIC",
+      "INTRACEREBRAL_HEMORRHAGE"
+    ],
+    "statistical_test_type": [
+      "MANN_WHITNEY_U_TEST"
+    ]
+  },
+  "assistant": {
+    "charts": null,
+    "statistical_tests": [
+      {
+        "test_type": "MANN_WHITNEY_U_TEST",
+        "metrics": [
+          {
+            "metric": "DTN",
+            "data_origin": null,
+            "origin_scope": {
+              "scope_type": "mine",
+              "label": "My hospital"
+            },
+            "filters": {
+              "type": "StrokeFilter",
+              "value": "ISCHEMIC"
+            }
+          },
+          {
+            "metric": "DTN",
+            "data_origin": null,
+            "origin_scope": {
+              "scope_type": "mine",
+              "label": "My hospital"
+            },
+            "filters": {
+              "type": "StrokeFilter",
+              "value": "INTRACEREBRAL_HEMORRHAGE"
+            }
+          }
+        ],
+        "group_by": null,
+        "filters": null
+      }
+    ]
+  }
+}

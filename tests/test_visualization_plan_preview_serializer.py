@@ -230,6 +230,30 @@ class VisualizationPlanPreviewSerializerTests(unittest.TestCase):
             },
         )
 
+    def test_serialize_plan_for_frontend_keeps_each_cohorts_filters(self) -> None:
+        serialize_plan_for_frontend = _load_serialize_plan_for_frontend()
+
+        plan: Dict[str, Any] = {
+            "statistical_tests": [
+                {
+                    "test_type": "MANN_WHITNEY_U_TEST",
+                    "metrics": [
+                        {"metric": "DTN", "filters": {"type": "SexFilter", "value": "MALE"}},
+                        {"metric": "DTN", "filters": {"type": "SexFilter", "value": "FEMALE"}},
+                    ],
+                }
+            ]
+        }
+
+        tests = cast(List[Dict[str, Any]], serialize_plan_for_frontend(plan)["statistical_tests"])
+        self.assertEqual(
+            tests[0]["metrics"],
+            [
+                {"metric": "DTN", "filters": {"type": "SEXFILTER", "value": "MALE"}},
+                {"metric": "DTN", "filters": {"type": "SEXFILTER", "value": "FEMALE"}},
+            ],
+        )
+
     def test_serialize_plan_for_frontend_keeps_chart_filters(self) -> None:
         serialize_plan_for_frontend = _load_serialize_plan_for_frontend()
 

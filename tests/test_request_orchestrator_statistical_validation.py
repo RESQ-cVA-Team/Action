@@ -1,8 +1,9 @@
 import unittest
-from typing import cast
+from typing import Any, cast
 from unittest.mock import patch
 
 from src.domain.langchain.schema import (
+    CohortSpec,
     AnalysisPlan,
     AnalysisSemanticsSpec,
     AndFilter,
@@ -12,11 +13,14 @@ from src.domain.langchain.schema import (
     MeasureSemanticsSpec,
     MetricSpec,
     OriginScopeSpec,
+    SexFilter,
     SplitSpec,
     StatisticalTestSpec,
+    StrokeFilter,
 )
 from src.planners.langchain.request_orchestrator import (
     VisualizationRequestOutcome,
+    _build_deterministic_statistical_plan,
     _detect_unsupported_risk_factor_filter,
     _normalize_plan_semantic_splits,
     _validate_statistical_plan_readiness,
@@ -176,12 +180,12 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(
+                        CohortSpec(
                             metric="DTN",
                             data_origin=DataOriginSpec(providerGroupId=[279]),
                             origin_scope=OriginScopeSpec(scopeType="provider_group_name", value="Aalborg University - Hospital", label="Aalborg University - Hospital"),
                         ),
-                        MetricSpec(
+                        CohortSpec(
                             metric="DTN",
                             data_origin=DataOriginSpec(providerGroupId=[280]),
                             origin_scope=OriginScopeSpec(scopeType="provider_group_name", value="Kronborg Castle Hospital", label="Kronborg Castle Hospital"),
@@ -220,7 +224,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
             statistical_tests=[
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
-                    metrics=[MetricSpec(metric="DTN")],
+                    metrics=[CohortSpec(metric="DTN")],
                 )
             ]
         )
@@ -253,8 +257,8 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(metric="DTN", data_origin=shared_origin, origin_scope=shared_scope),
-                        MetricSpec(metric="DTN", data_origin=shared_origin, origin_scope=shared_scope),
+                        CohortSpec(metric="DTN", data_origin=shared_origin, origin_scope=shared_scope),
+                        CohortSpec(metric="DTN", data_origin=shared_origin, origin_scope=shared_scope),
                     ],
                 )
             ]
@@ -286,12 +290,12 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
     def test_cohorts_differing_only_in_a_label_or_an_overridden_scope_are_the_same_data(self) -> None:
         for metrics in (
             [
-                MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="Male")),
-                MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="Female")),
+                CohortSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="Male")),
+                CohortSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="Female")),
             ],
             [
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]), origin_scope=OriginScopeSpec(scopeType="mine")),
-                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]), origin_scope=OriginScopeSpec(scopeType="country_code", countryCode="CZ")),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]), origin_scope=OriginScopeSpec(scopeType="mine")),
+                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]), origin_scope=OriginScopeSpec(scopeType="country_code", countryCode="CZ")),
             ],
         ):
             plan = AnalysisPlan(statistical_tests=[StatisticalTestSpec(test_type="MANN_WHITNEY_U_TEST", metrics=metrics)])
@@ -299,14 +303,39 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
             self.assertIsNotNone(outcome)
             self.assertEqual(cast(VisualizationRequestOutcome, outcome).reason, "missing_statistical_cohorts")
 
+    def test_groups_of_patients_are_cohorts_by_their_filters(self) -> None:
+        mine = OriginScopeSpec(scopeType="mine", label="My hospital")
+
+        def plan(filter_a: Any, filter_b: Any) -> AnalysisPlan:
+            cohorts = [CohortSpec(metric="DTN", origin_scope=mine, filters=filter_a), CohortSpec(metric="DTN", origin_scope=mine, filters=filter_b)]
+            return AnalysisPlan(statistical_tests=[StatisticalTestSpec(test_type="MANN_WHITNEY_U_TEST", metrics=cohorts)])
+
+        self.assertIsNone(_validate_statistical_plan_readiness(plan(SexFilter(value="MALE"), SexFilter(value="FEMALE"))))
+        self.assertIsNone(_validate_statistical_plan_readiness(plan(StrokeFilter(value="ISCHEMIC"), None)))
+        same = _validate_statistical_plan_readiness(plan(SexFilter(value="MALE"), SexFilter(value="MALE")))
+        self.assertEqual(cast(VisualizationRequestOutcome, same).reason, "missing_statistical_cohorts")
+
+    def test_two_sexes_or_stroke_types_named_are_the_cohorts(self) -> None:
+        dates = {"date": ["2025-01-01", "2025-12-31"]}
+        for entities, expected in (
+            ({"metric": "DTN", "sex": ["MALE", "FEMALE"]}, [SexFilter(value="MALE"), SexFilter(value="FEMALE")]),
+            ({"metric": "DTN", "stroke_type": ["ISCHEMIC", "INTRACEREBRAL_HEMORRHAGE"], "mine": True}, [StrokeFilter(value="ISCHEMIC"), StrokeFilter(value="INTRACEREBRAL_HEMORRHAGE")]),
+        ):
+            plan = _build_deterministic_statistical_plan("Is the difference significant? Use a Mann-Whitney test", {**entities, **dates})
+            self.assertIsNotNone(plan, entities)
+            cohorts = cast(AnalysisPlan, plan).statistical_tests[0].metrics  # type: ignore[index]
+            self.assertEqual([cohort.filters for cohort in cohorts], expected)
+            self.assertEqual({cohort.origin_scope.scope_type if cohort.origin_scope else None for cohort in cohorts}, {"mine" if entities.get("mine") else None})
+        self.assertIsNone(_build_deterministic_statistical_plan("Mann-Whitney test of DTN", {"metric": "DTN", "stroke_type": ["ISCHEMIC", "hemorrhagic"], **dates}))
+
     def test_proceeds_when_distinct_cohorts_are_present(self) -> None:
         plan = AnalysisPlan(
             statistical_tests=[
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="My hospital")),
-                        MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="provider_name", value="Hospital Alpha", label="Hospital Alpha")),
+                        CohortSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="My hospital")),
+                        CohortSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="provider_name", value="Hospital Alpha", label="Hospital Alpha")),
                     ],
                 )
             ]
@@ -381,8 +410,8 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(metric="DTN", data_origin=shared_origin),
-                        MetricSpec(metric="DTN", data_origin=shared_origin),
+                        CohortSpec(metric="DTN", data_origin=shared_origin),
+                        CohortSpec(metric="DTN", data_origin=shared_origin),
                     ],
                     filters=AndFilter(
                         and_=[
@@ -394,8 +423,8 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(metric="DTN", data_origin=shared_origin),
-                        MetricSpec(metric="DTN", data_origin=shared_origin),
+                        CohortSpec(metric="DTN", data_origin=shared_origin),
+                        CohortSpec(metric="DTN", data_origin=shared_origin),
                     ],
                     filters=AndFilter(
                         and_=[
@@ -436,8 +465,8 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(metric="DTN", data_origin=shared_origin),
-                        MetricSpec(metric="DTN", data_origin=shared_origin),
+                        CohortSpec(metric="DTN", data_origin=shared_origin),
+                        CohortSpec(metric="DTN", data_origin=shared_origin),
                     ],
                     filters=AndFilter(
                         and_=[
@@ -449,8 +478,8 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(metric="DTN", data_origin=shared_origin),
-                        MetricSpec(metric="DTN", data_origin=shared_origin),
+                        CohortSpec(metric="DTN", data_origin=shared_origin),
+                        CohortSpec(metric="DTN", data_origin=shared_origin),
                     ],
                     filters=AndFilter(
                         and_=[
@@ -507,11 +536,11 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(
+                        CohortSpec(
                             metric="DTN",
                             origin_scope=OriginScopeSpec(scopeType="mine", label="mine"),
                         ),
-                        MetricSpec(
+                        CohortSpec(
                             metric="DTN",
                             origin_scope=OriginScopeSpec(
                                 scopeType="provider_name",
@@ -551,11 +580,11 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(
+                        CohortSpec(
                             metric="DTN",
                             origin_scope=OriginScopeSpec(scopeType="mine", label="mine"),
                         ),
-                        MetricSpec(
+                        CohortSpec(
                             metric="DTN",
                             origin_scope=OriginScopeSpec(
                                 scopeType="provider_name",
