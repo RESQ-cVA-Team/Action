@@ -9,7 +9,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field
 from functools import lru_cache
 from threading import Lock
-from typing import Any, Callable, Dict, List, Literal, Optional, cast, get_args
+from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, cast, get_args
 
 from langchain_core.prompts import ChatPromptTemplate
 
@@ -575,6 +575,8 @@ _GENERIC_OPTION_NAMES = {"yes", "no", "other", "none", "unknown", "unknown or ot
 # The filter entity that names an option of these metrics: counting that
 # option, it is not a filter, or its share would be 100 percent.
 _OPTION_FILTER_ENTITY = {"SEX": "sex", "STROKE_TYPE": "stroke_type"}
+# Separates the previous plan a follow-up is shown on from the message itself.
+NEWEST_INSTRUCTION = "User's newest instruction:"
 
 
 @lru_cache(maxsize=8)
@@ -610,7 +612,7 @@ def _names(language: Optional[str]) -> List[tuple[re.Pattern[str], str, Dict[str
 def _user_words(question: str) -> str:
     """The user's own words in a planner question: not the previous plan an
     edit is shown with, nor what the assistant asked in a clarification."""
-    text = (question or "").split("User's newest instruction:")[-1]
+    text = (question or "").split(NEWEST_INSTRUCTION)[-1]
     return "\n".join(line for line in text.splitlines() if not line.startswith("The assistant asked:"))
 
 
@@ -637,21 +639,40 @@ def _names_in_question(question: str, language: Optional[str]) -> tuple[List[str
     return metrics, options
 
 
+def _option_filters_on_previous_plan(question: str, entities: Dict[str, Any], codes: Iterable[str]) -> set[str]:
+    """The option metrics a follow-up names through a filter entity, on top of
+    a previous plan about another metric: there they filter it ("for ischemic
+    patients" after a DTN chart), while after a STROKE_TYPE chart "now
+    ischemic strokes" is still about STROKE_TYPE."""
+    if NEWEST_INSTRUCTION not in (question or ""):
+        return set()
+    plan = question.split(NEWEST_INSTRUCTION)[0]
+    return {
+        code
+        for code in codes
+        if (key := _OPTION_FILTER_ENTITY.get(code)) and _entity_present(entities, key) and not re.search(rf'"metric":\s*"{code}"', plan)
+    }
+
+
 def _metric_from_option_words(question: str, entities: Dict[str, Any], language: Optional[str]) -> Dict[str, Any]:
     """A request with no metric entity that names one metric ("Show me a bar
     chart of stroke unit or intensive care", which NLU missed), or names
     options of one metric and no metric ("How many of my patients had CT
     imaging?"), is about that metric. For options, a filter entity naming the
-    option is dropped, since the option is what is counted."""
+    option is dropped, since the option is what is counted. On top of a
+    previous plan about another metric, options read as filters stay filters;
+    a message the decision stage does not judge an edit is judged again
+    without the previous plan."""
     if _entity_present(entities, "metric"):
         return entities
     metrics, options = _names_in_question(question, language)
     if metrics:
         return {**entities, "metric": metrics[0]} if len(metrics) == 1 else entities
-    if len(options) != 1:
+    if len(options) != 1 or _option_filters_on_previous_plan(question, entities, options):
         return entities
     (code,) = options
-    out = {key: value for key, value in entities.items() if key != _OPTION_FILTER_ENTITY.get(code)}
+    filter_key = _OPTION_FILTER_ENTITY.get(code)
+    out = {key: value for key, value in entities.items() if key != filter_key}
     out["metric"] = code
     return out
 
@@ -663,7 +684,8 @@ def _validate_option_words_name_one_metric(question: str, entities: Dict[str, An
     if _entity_present(entities, "metric"):
         return None
     metrics, named = _names_in_question(question, language)
-    if metrics or len(named) < 2:
+    filters = _option_filters_on_previous_plan(question, entities, named)
+    if metrics or len(named) - len(filters) < 2:
         return None
     return VisualizationRequestOutcome(
         decision="clarify",

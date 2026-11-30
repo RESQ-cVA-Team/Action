@@ -32,6 +32,7 @@ from src.planners.langchain.value_answer import answer_values
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE
 from src.planners.langchain.request_orchestrator import (
     _PLANNER_MAX_RETRIES,
+    NEWEST_INSTRUCTION,
     PLAN_UNRESOLVED,
     PLANNING_TIMED_OUT,
     VisualizationRequestOutcome,
@@ -416,7 +417,7 @@ def _request_context(events: List[Dict[str, Any]], latest_msg: Dict[str, Any], e
         pending_clarification = None
     latest_plan_summary = _collect_latest_visualization_plan_summary(events) if edits_previous_plan else None
     if latest_plan_summary:
-        question = f"{latest_plan_summary}\n\nUser's newest instruction:\n{question}".strip()
+        question = f"{latest_plan_summary}\n\n{NEWEST_INSTRUCTION}\n{question}".strip()
     return {
         "planner_question": question,
         "extracted_entities": entities,
