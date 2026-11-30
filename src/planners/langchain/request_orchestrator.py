@@ -1894,11 +1894,18 @@ def _decision_stage(
     language: Optional[str],
     conversation_history: Optional[List[str]] = None,
     pending_clarification: Optional[Dict[str, Any]] = None,
-    edit_entities: Optional[Dict[str, Any]] = None,
 ) -> VisualizationRequestOutcome:
-    asked = _ask_decision_model(question, entities, language, conversation_history)
-    safeguard_entities = edit_entities if asked.edits_previous_plan and edit_entities is not None else entities
-    outcome = _apply_decision_safeguards(asked, question, safeguard_entities, pending_clarification)
+    return _settle(_ask_decision_model(question, entities, language, conversation_history), question, entities, pending_clarification)
+
+
+def _settle(
+    asked: VisualizationRequestOutcome,
+    question: str,
+    entities: Dict[str, Any],
+    pending_clarification: Optional[Dict[str, Any]],
+) -> VisualizationRequestOutcome:
+    """The decision model's judgement through the safeguards, which read the user's own words."""
+    outcome = _apply_decision_safeguards(asked, _user_words(question), entities, pending_clarification)
     outcome.edits_previous_plan = asked.edits_previous_plan
     outcome.answer = asked.answer
     return outcome
@@ -2195,6 +2202,27 @@ def _apply_decision_safeguards(
     return outcome
 
 
+def _validation_outcome(question: str, entities: Dict[str, Any], language: Optional[str]) -> Optional[VisualizationRequestOutcome]:
+    """The first deterministic validator to reject or clarify the request, on
+    the user's own words; the option-word check also reads the previous plan's
+    metric."""
+    words = _user_words(question)
+    validators: tuple[Callable[[], Optional[VisualizationRequestOutcome]], ...] = (
+        lambda: _validate_option_words_name_one_metric(question, entities, language),
+        lambda: _validate_statistical_test_support(words),
+        lambda: _validate_risk_factor_filter_support(words, entities),
+        lambda: _validate_group_by_support(words, entities),
+        lambda: _validate_scope_grouping_cohorts(words, entities),
+        lambda: _validate_statistical_entity_readiness(words, entities),
+    )
+    for validate in validators:
+        outcome = validate()
+        if outcome is not None:
+            logger.info("Orchestrator %s by a validator: %s", outcome.decision, outcome.reason)
+            return outcome
+    return None
+
+
 def _triage(
     question: str,
     normalized_entities: Dict[str, Any],
@@ -2203,60 +2231,18 @@ def _triage(
     pending_clarification: Optional[Dict[str, Any]],
     edit_entities: Optional[Dict[str, Any]],
 ) -> VisualizationRequestOutcome:
-    """The deterministic validators, then the decision stage: proceed, clarify or reject."""
-    option_words_validation = _validate_option_words_name_one_metric(question, normalized_entities, language)
-    if option_words_validation is not None:
-        logger.info("Orchestrator clarification: options of several metrics named")
-        return option_words_validation
-
-    stat_test_support_validation = _validate_statistical_test_support(question)
-    if stat_test_support_validation is not None:
-        logger.info(
-            "Orchestrator rejection: %s",
-            stat_test_support_validation.reason,
+    """Proceed, clarify or reject: the deterministic validators and the decision
+    model. With a previous plan in view, the model first judges whether the
+    message edits it, and the validators check the request it reads."""
+    if edit_entities is None:
+        return _validation_outcome(question, normalized_entities, language) or _decision_stage(
+            question, normalized_entities, language, conversation_history, pending_clarification
         )
-        return stat_test_support_validation
-
-    risk_factor_filter_validation = _validate_risk_factor_filter_support(question, normalized_entities)
-    if risk_factor_filter_validation is not None:
-        logger.info(
-            "Orchestrator rejection: %s",
-            risk_factor_filter_validation.reason,
-        )
-        return risk_factor_filter_validation
-
-    group_by_validation = _validate_group_by_support(question, normalized_entities)
-    if group_by_validation is not None:
-        logger.info(
-            "Orchestrator clarification: %s",
-            group_by_validation.reason,
-        )
-        return group_by_validation
-
-    scope_grouping_validation = _validate_scope_grouping_cohorts(question, normalized_entities)
-    if scope_grouping_validation is not None:
-        logger.info(
-            "Orchestrator clarification: %s",
-            scope_grouping_validation.reason,
-        )
-        return scope_grouping_validation
-
-    stats_entity_validation = _validate_statistical_entity_readiness(question, normalized_entities)
-    if stats_entity_validation is not None:
-        logger.info(
-            "Orchestrator clarification: %s",
-            stats_entity_validation.reason,
-        )
-        return stats_entity_validation
-
-    return _decision_stage(
-        question,
-        normalized_entities,
-        language,
-        conversation_history=conversation_history,
-        pending_clarification=pending_clarification,
-        edit_entities=edit_entities,
-    )
+    asked = _ask_decision_model(question, normalized_entities, language, conversation_history)
+    reading = edit_entities if asked.edits_previous_plan else normalized_entities
+    outcome = _validation_outcome(question, reading, language) or _settle(asked, question, reading, pending_clarification)
+    outcome.edits_previous_plan = asked.edits_previous_plan
+    return outcome
 
 
 def orchestrate_visualization_request(
@@ -2277,8 +2263,9 @@ def orchestrate_visualization_request(
     the decision stage are then skipped.
 
     edit_entities: the entities the request has if the message edits the
-    previous chart. The decision stage judges the message on `entities`; its
-    safeguards use these once it judges the message an edit."""
+    previous chart, given when one is in view. The decision model judges the
+    message on `entities`; the validators and safeguards use these once it
+    judges the message an edit."""
     with log_context(trace_id=trace_id or "", orchestrator_include_plan=include_plan):
         normalized_entities = _metric_from_option_words(question, _normalize_entities_for_question(question, entities), language)
         if not _ORCHESTRATOR_ENABLED:

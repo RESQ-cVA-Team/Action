@@ -549,7 +549,7 @@ class ActionClarifyVisualizationRequest(Action):  # pyright: ignore
                 outcome = await _orchestrate(
                     question=planner_question,
                     entities=request["message_entities"],
-                    edit_entities=request["extracted_entities"],
+                    edit_entities=request["extracted_entities"] if latest_plan_summary else None,
                     language=override_language,
                     trace_id=trace_id,
                     max_retries=_PLANNER_MAX_RETRIES,
