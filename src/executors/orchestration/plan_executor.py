@@ -544,6 +544,11 @@ def _execute_temporal_pair_mann_whitney(
     return results
 
 
+# How the data API words a refusal: "No permission to calculate KPIs ...",
+# "... is not allowed due to missing permissions for the following data origins".
+_REFUSAL_WORDS = ("permission", "not authorized", "unauthorized", "not allowed")
+
+
 def _cohort_viability_status_for_result(result: StatisticalTestResult) -> Optional[str]:
     if result.status == "success":
         details = result.details or {}
@@ -565,9 +570,7 @@ def _cohort_viability_status_for_result(result: StatisticalTestResult) -> Option
 
     if result.status == "error":
         reason_text = (result.reason or "").lower()
-        if "no permission" in reason_text or "not authorized" in reason_text or "unauthorized" in reason_text:
-            return "unauthorized"
-        return "error"
+        return "unauthorized" if any(words in reason_text for words in _REFUSAL_WORDS) else "error"
 
     return "empty"
 
@@ -583,16 +586,10 @@ def _ensure_mann_whitney_cohort_viability(results: List[StatisticalTestResult], 
             clarification_options=[],
         )
 
-    unauthorized = False
-    has_viable_success = False
-    for result in results:
-        status = _cohort_viability_status_for_result(result)
-        if status == "unauthorized":
-            unauthorized = True
-        if status == "ok":
-            has_viable_success = True
+    statuses = {_cohort_viability_status_for_result(result) for result in results}
+    has_viable_success = "ok" in statuses
 
-    if unauthorized and not has_viable_success:
+    if "unauthorized" in statuses and not has_viable_success:
         raise VisualizationExecutionError(
             user_message=("I cannot access one or both selected cohorts for this Mann-Whitney U test. Please choose cohorts you have permission to query."),
             reason="unauthorized_statistical_cohort",
@@ -600,6 +597,14 @@ def _ensure_mann_whitney_cohort_viability(results: List[StatisticalTestResult], 
             trace_id=trace_id,
             clarification_type="analysis_plan",
             clarification_options=[],
+        )
+
+    if "error" in statuses and not has_viable_success:
+        raise VisualizationExecutionError(
+            user_message=("The data service could not run this Mann-Whitney U test. Please try again later."),
+            reason="statistical_query_failed",
+            code="EXEC_STATS_QUERY_FAILED",
+            trace_id=trace_id,
         )
 
     if not has_viable_success:

@@ -826,5 +826,19 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         self.assertEqual(err.exception.code, "EXEC_STATS_UNAUTHORIZED_COHORT")
 
 
+    def test_mann_whitney_reports_a_refusal_or_a_failure_not_an_empty_cohort(self) -> None:
+        for reason, expected in (
+            ("Mann-Whitney U test for this user is not allowed due to missing permissions for the following data origins: (providers: 25)", "unauthorized_statistical_cohort"),
+            ("Internal server error", "statistical_query_failed"),
+        ):
+            result = StatisticalTestResult(test_type="MANN_WHITNEY_U_TEST", status="error", reason=reason)
+            with self.assertRaises(plan_executor.VisualizationExecutionError) as err:
+                plan_executor._ensure_mann_whitney_cohort_viability([result], "trace-1")
+            self.assertEqual(err.exception.reason, expected)
+        empty = StatisticalTestResult(test_type="MANN_WHITNEY_U_TEST", status="success", details={"cohort_a_size": 12, "cohort_b_size": 0})
+        with self.assertRaises(plan_executor.VisualizationExecutionError) as err:
+            plan_executor._ensure_mann_whitney_cohort_viability([empty], "trace-1")
+        self.assertEqual(err.exception.reason, "empty_statistical_cohort")
+
 if __name__ == "__main__":
     unittest.main()
