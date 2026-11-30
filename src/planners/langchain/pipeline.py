@@ -476,23 +476,49 @@ def _is_plain_request(question: str, entities: Dict[str, Any]) -> bool:
     return _entity_values(entities.get("group_by")) <= _TIME_GRAINS
 
 
+# The metric a filter or a split kind stands for, where its name differs.
+_FILTER_METRICS = {"AgeFilter": "AGE", "NIHSSFilter": "ADMISSION_NIHSS", "SexFilter": "SEX", "StrokeFilter": "STROKE_TYPE"}
+_SPLIT_METRICS = {"NIHSS": "ADMISSION_NIHSS"}
+
+
+def _filtered_metrics(node: Any) -> set[str]:
+    """The metrics a filter tree filters on: a BooleanFilter's own metric, or the metric an age, NIHSS, sex or stroke filter stands for."""
+    if node is None:
+        return set()
+    if isinstance(node, list):
+        return set().union(*(_filtered_metrics(item) for item in cast(List[Any], node)))
+    kind = getattr(node, "type", None)
+    if kind == "AndFilter":
+        return _filtered_metrics(node.and_)
+    if kind == "OrFilter":
+        return _filtered_metrics(node.or_)
+    if kind == "NotFilter":
+        return _filtered_metrics(node.not_)
+    if kind == "BooleanFilter":
+        return {str(node.boolean_type).strip().upper()}
+    return {_FILTER_METRICS[kind]} if kind in _FILTER_METRICS else set()
+
+
 def _plain_plan_mismatch(entities: Dict[str, Any], plan: AnalysisPlan) -> Optional[str]:
-    """A plain request's plan has the requested metrics, charted or grouped by,
-    and the requested chart type, and nothing added that was not asked for."""
+    """A plain request's plan has the requested metrics, charted, grouped by or
+    filtered on ("DTN for patients who had a thrombectomy"), and the requested
+    chart type, and nothing added that was not asked for."""
     requested = _entity_values((entities or {}).get("metric"))
     charts = plan.charts or []
     planned = {str(m.metric).strip().upper() for chart in charts for m in chart.metrics}
     planned |= {str(value.metric).strip().upper() for value in plan.values or []}
     grouped = {
-        name.strip().upper()
+        _SPLIT_METRICS.get(name.strip().upper(), name.strip().upper())
         for chart in charts
         for split in (chart.semantics.splits if chart.semantics else None) or []
         for name in (split.kind, split.field)
         if name
     }
+    filtered = _filtered_metrics([chart.filters for chart in charts] + [value.filters for value in plan.values or []])
+    left_out = requested - planned - grouped - filtered
     issues: List[str] = []
-    if requested - planned - grouped:
-        issues.append(f"the plan leaves out the requested metric(s) {', '.join(sorted(requested - planned - grouped))}")
+    if left_out:
+        issues.append(f"the plan leaves out the requested metric(s) {', '.join(sorted(left_out))}")
     if planned - requested:
         issues.append(f"the plan adds metric(s) that were not requested: {', '.join(sorted(planned - requested))}")
     chart_types = _entity_values((entities or {}).get("chart_type"))
