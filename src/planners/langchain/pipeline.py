@@ -2,7 +2,6 @@ import json
 import logging
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from typing import (
     Any,
@@ -26,7 +25,8 @@ from src.planners.langchain.metric_data_types import metric_data_types_json, met
 from src.planners.langchain.prompt_loader import load_prompt_text
 from src.util import env
 from src.util.llm_usage import record_llm_call
-from src.util.logging_utils import bind_current_context, log_context
+from src.util.logging_utils import log_context
+from src.util.timeouts import call_with_timeout
 
 logger = logging.getLogger(__name__)
 _ENABLE_DYNAMIC_FEW_SHOTS = True
@@ -70,7 +70,7 @@ _MAX_FEW_SHOTS = 3
 
 LLM_PROVIDER = get_llm_provider()
 _LLM_MODEL = (env.get_env("LLM_MODEL", default="") or "").strip()
-llm: Any = create_chat_llm(temperature=0)
+llm: Any = create_chat_llm(temperature=0, timeout=_PLANNER_REQUEST_TIMEOUT_SECONDS)
 logger.debug("[Planner] Initialized LLM provider=%s model=%s", LLM_PROVIDER, _LLM_MODEL or "-")
 
 
@@ -278,14 +278,11 @@ few_shot_examples = get_few_shot_examples()
 
 def _invoke_with_timeout(chain: Any, inputs: Dict[str, Any], label: str) -> Any:
     started_at = time.monotonic()
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(bind_current_context(chain.invoke), inputs)
-        try:
-            response = future.result(timeout=_PLANNER_REQUEST_TIMEOUT_SECONDS)
-        except FuturesTimeoutError as exc:
-            future.cancel()
-            record_llm_call("plan", started_at)
-            raise PlannerTimeoutError(f"{label} timed out after {_PLANNER_REQUEST_TIMEOUT_SECONDS:.1f}s") from exc
+    try:
+        response = call_with_timeout(chain.invoke, inputs, timeout=_PLANNER_REQUEST_TIMEOUT_SECONDS)
+    except FuturesTimeoutError as exc:
+        record_llm_call("plan", started_at)
+        raise PlannerTimeoutError(f"{label} timed out after {_PLANNER_REQUEST_TIMEOUT_SECONDS:.1f}s") from exc
     record_llm_call("plan", started_at, response)
     return response
 

@@ -67,10 +67,26 @@ def get_llm_provider() -> LlmProvider:
     return cast(LlmProvider, provider)
 
 
-def create_chat_llm(temperature: float = 0) -> Any:
+# A client ends a request this long after its caller's deadline, so the caller's timeout is the one reported.
+_CLIENT_TIMEOUT_MARGIN_SECONDS = 5.0
+
+
+def _with_client_timeout(provider: str, kwargs: Dict[str, Any], seconds: float) -> Dict[str, Any]:
+    """A request timeout on the client, unless LLM_KWARGS_JSON sets one."""
+    if provider == "ollama":
+        client_kwargs = dict(cast(Dict[str, Any], kwargs.get("client_kwargs") or {}))
+        client_kwargs.setdefault("timeout", seconds)
+        return {**kwargs, "client_kwargs": client_kwargs}
+    if "timeout" in kwargs or "request_timeout" in kwargs:
+        return kwargs
+    return {**kwargs, "timeout": seconds}
+
+
+def create_chat_llm(temperature: float = 0, *, timeout: float) -> Any:
+    """A chat model whose requests end shortly after `timeout`, the caller's deadline."""
     provider = get_llm_provider()
     model = env.require_all_env("LLM_MODEL")
-    extra_kwargs = _load_extra_kwargs()
+    extra_kwargs = _with_client_timeout(provider, _load_extra_kwargs(), timeout + _CLIENT_TIMEOUT_MARGIN_SECONDS)
     plugin = registry.get(provider)
     logger.debug("[LLM Factory] Creating chat model provider=%s model=%s", provider, model)
     return plugin.create_chat_model(

@@ -50,7 +50,7 @@ def _get_llm() -> Any:
     global _llm
     with _llm_lock:
         if _llm is None:
-            _llm = create_chat_llm(temperature=0)
+            _llm = create_chat_llm(temperature=0, timeout=_TIMEOUT_SECONDS)
         return _llm
 
 
