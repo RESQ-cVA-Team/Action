@@ -6,6 +6,7 @@ from src.planners.langchain.request_orchestrator import (
     _drop_falsely_missing_fields,
     _entity_present,
     _normalize_entities_for_question,
+    _triage,
 )
 
 
@@ -741,7 +742,7 @@ class NormalizeEntitiesForQuestionTests(unittest.TestCase):
 
 
 
-class DecisionStageEditEntitiesTests(unittest.TestCase):
+class TriageEditEntitiesTests(unittest.TestCase):
     _CLARIFY_METRIC = {
         "decision": "clarify",
         "reason": "missing_required_fields",
@@ -754,11 +755,13 @@ class DecisionStageEditEntitiesTests(unittest.TestCase):
             "src.planners.langchain.request_orchestrator._invoke_chain",
             return_value={**self._CLARIFY_METRIC, "edits_previous_plan": edits},
         ):
-            outcome = _decision_stage(
-                question="Previous chart plan ...\n\nUser's newest instruction:\nper month",
-                entities={"group_by": "MONTH"},
-                language="en",
-                edit_entities={"group_by": "MONTH", "metric": "DTN"},
+            outcome = _triage(
+                "Previous chart plan ...\n\nUser's newest instruction:\nper month",
+                {"group_by": "MONTH"},
+                "en",
+                [],
+                None,
+                {"group_by": "MONTH", "metric": "DTN"},
             )
         return outcome.decision
 
