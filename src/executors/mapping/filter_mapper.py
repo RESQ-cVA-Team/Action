@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from src.domain.graphql.request import BooleanFilter, IntegerFilter, LogicalFilter, SexFilter, StrokeFilter
 from src.domain.graphql.request import DateFilter as GQLDateFilter
-from src.domain.graphql.request import IntegerFilter, LogicalFilter, SexFilter, StrokeFilter
-from src.domain.graphql.ssot_enums import Operator, SexType, StrokeType
+from src.domain.graphql.ssot_enums import BooleanPropertyType, Operator, SexType, StrokeType
 from src.domain.langchain import schema as S
 
 
@@ -31,8 +31,8 @@ def to_gql_filter(node: Optional[S.FilterNode]) -> Optional[Any]:
             return SexFilter(sexType=SexType(val))
         case S.StrokeFilter(value=val):
             return StrokeFilter(strokeType=StrokeType(val))
-        case S.BooleanFilter():
-            return None
+        case S.BooleanFilter(boolean_type=prop, value=val):
+            return BooleanFilter(property=BooleanPropertyType(prop), value=val)
         case S.DateFilter(operator=op, value=val):
             return GQLDateFilter(property="DISCHARGE_DATE", operator=Operator(op), value=val)
         case _:
