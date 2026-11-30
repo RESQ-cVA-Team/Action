@@ -7,7 +7,7 @@ from src.actions.actions.visualization_action import _decision_text
 from src.domain.langchain.schema import AnalysisPlan
 from src.planners.langchain import pipeline, request_orchestrator
 from src.planners.langchain.pipeline import PlannerTimeoutError, PlanUnresolvedError
-from src.planners.langchain.request_orchestrator import PLAN_UNRESOLVED, PLANNING_TIMED_OUT, VisualizationRequestOutcome
+from src.planners.langchain.request_orchestrator import ORCHESTRATOR_FAILED, PLAN_UNRESOLVED, PLANNING_TIMED_OUT, VisualizationRequestOutcome
 
 _LINE_REQUEST = ("Show me a line graph of DTN", {"metric": "DTN", "chart_type": "LINE"})
 
@@ -43,6 +43,17 @@ def test_a_timed_out_call_is_not_retried() -> None:
     assert labels == ["plan_chain_attempt_1"]
 
 
+def test_an_error_that_is_not_a_plan_failure_is_not_retried() -> None:
+    # Live: a prompt missing a variable was retried three times and reported as no matching plan.
+    def broken(_label: str) -> Any:
+        raise KeyError("missing prompt variable")
+
+    labels: List[str] = []
+    with pytest.raises(KeyError):
+        _plan_with(broken, labels)
+    assert labels == ["plan_chain_attempt_1"]
+
+
 def _orchestrate(failure: Exception, question: str) -> tuple[VisualizationRequestOutcome, int]:
     calls: List[Dict[str, Any]] = []
 
@@ -63,6 +74,15 @@ def test_a_planning_failure_is_its_own_reject(failure: Exception, reason: str) -
     outcome, calls = _orchestrate(failure, "Run a Mann-Whitney U test for DTN between provider group 289 and provider group 290")
     assert (outcome.decision, outcome.reason, outcome.plan) == ("reject", reason, None)
     assert calls == 1
+
+
+def test_an_error_that_is_not_about_the_request_is_a_failure_not_a_question() -> None:
+    # A bug used to come back as "I need a bit more detail", and the next message was read as the answer.
+    for question in ("Show me a line graph of DTN", "Run a Mann-Whitney U test for DTN between provider group 289 and provider group 290"):
+        outcome, _calls = _orchestrate(KeyError("missing prompt variable"), question)
+        assert (outcome.decision, outcome.reason, outcome.plan) == ("reject", ORCHESTRATOR_FAILED, None), question
+    text = {lang: _decision_text(outcome, lang, "action.visualization.reject_default") for lang in ("en", "cs", "el")}
+    assert "try again" in text["en"] and len(set(text.values())) == 3
 
 
 def test_each_planning_failure_tells_the_user_what_happened() -> None:

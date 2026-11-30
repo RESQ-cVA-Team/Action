@@ -18,8 +18,8 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 from src.domain.langchain.schema import AnalysisPlan, AnswerForm
-from src.planners.langchain.llm_errors import is_llm_service_error
 from src.planners.langchain.examples import FewShotExample, get_few_shot_examples
+from src.planners.langchain.llm_errors import is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm, get_llm_provider
 from src.planners.langchain.metric_data_types import metric_data_types_json, metric_options_json
 from src.planners.langchain.prompt_loader import load_prompt_text
@@ -543,7 +543,7 @@ def generate_analysis_plan(
     """A plan that passes every check and answers in the form asked, retrying
     with the failure fed back.
     Raises PlanUnresolvedError when no attempt passes, and PlannerTimeoutError
-    when a planner call times out."""
+    when a planner call times out; any other error is not retried."""
     import json
     import logging
 
@@ -606,10 +606,9 @@ def generate_analysis_plan(
                     mismatch = _plain_plan_mismatch(entities, plan)
                     if mismatch:
                         raise ValueError(f"Plan does not match the request: {mismatch}")
-            except PlannerTimeoutError:
-                # The same request takes as long again.
-                raise
-            except Exception as exc:
+            # A plan failure (bad JSON, the schema, a check) is a ValueError and is retried;
+            # anything else (a timeout, a bug) is not. An LLM service error is not retried either.
+            except ValueError as exc:
                 if is_llm_service_error(exc):
                     raise
                 if attempt >= total_attempts:
