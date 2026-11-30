@@ -1858,18 +1858,6 @@ def _validate_statistical_plan_readiness(plan: AnalysisPlan) -> Optional[Visuali
             index += 1
             continue
 
-        # Temporal comparisons are represented as two adjacent Mann-Whitney tests
-        # with matching metrics and distinct date filters.
-        if index + 1 < len(tests):
-            next_test = tests[index + 1]
-            next_type = (next_test.test_type or "").upper().strip()
-            if next_type == "MANN_WHITNEY_U_TEST":
-                metrics = [m.metric.strip().upper() for m in (test.metrics or []) if m.metric and m.metric.strip()]
-                next_metrics = [m.metric.strip().upper() for m in (next_test.metrics or []) if m.metric and m.metric.strip()]
-                if test.filters is not None and next_test.filters is not None and metrics and metrics == next_metrics:
-                    index += 2
-                    continue
-
         metrics = list(test.metrics or [])
         logger.info("Mann-Whitney test index=%d has %d metric cohort(s)", index, len(metrics))
         if len(metrics) < 2:

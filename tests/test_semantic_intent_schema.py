@@ -115,11 +115,11 @@ class SemanticIntentSchemaTests(unittest.TestCase):
 
         self.assertIn("do not support group_by", str(err.exception))
 
-    def test_a_cohort_keeps_patients_by_its_filters_and_leaves_dates_to_the_test(self) -> None:
+    def test_a_cohort_keeps_patients_and_a_period_by_its_filters(self) -> None:
         cohort = CohortSpec.model_validate({"metric": "DTN", "filters": [{"type": "SexFilter", "value": "female"}]})
         self.assertEqual(cohort.filters, SexFilter(value="FEMALE"))
-        with self.assertRaisesRegex(ValidationError, "dates go in the test's filters"):
-            CohortSpec.model_validate({"metric": "DTN", "filters": {"type": "DateFilter", "operator": "GE", "value": "2025-01-01"}})
+        period = CohortSpec.model_validate({"metric": "DTN", "filters": {"type": "DateFilter", "operator": "GE", "value": "2025-10-01"}})
+        self.assertIsNotNone(period.filters)
 
 
 if __name__ == "__main__":

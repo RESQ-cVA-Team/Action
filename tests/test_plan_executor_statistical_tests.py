@@ -685,93 +685,32 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         self.assertEqual(response.charts[0].type.value, "LINE")
         self.assertTrue(any("chart was omitted" in warning for warning in response.warnings), response.warnings)
 
-    def test_execute_temporal_pair_mann_whitney_returns_query_results(self) -> None:
-        test_a = StatisticalTestSpec(
-            test_type="MANN_WHITNEY_U_TEST",
-            metrics=[
-                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-            ],
-            filters=AndFilter(
-                and_=[
-                    DateFilter(operator="GE", value="2023-01-01"),
-                    DateFilter(operator="LE", value="2023-06-30"),
-                ]
-            ),
-        )
-        test_b = StatisticalTestSpec(
-            test_type="MANN_WHITNEY_U_TEST",
-            metrics=[
-                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-            ],
-            filters=AndFilter(
-                and_=[
-                    DateFilter(operator="GE", value="2023-07-01"),
-                    DateFilter(operator="LE", value="2023-12-31"),
-                ]
-            ),
-        )
+    def test_periods_as_cohorts_get_their_own_time_periods(self) -> None:
+        def period(start: str, end: str) -> AndFilter:
+            return AndFilter(and_=[DateFilter(operator="GE", value=start), DateFilter(operator="LE", value=end)])
 
-        expected = [
-            StatisticalTestResult(
-                test_type="MANN_WHITNEY_U_TEST",
-                status="success",
-                details={"cohort_a_size": 10, "cohort_b_size": 12},
-            )
-        ]
+        origin = DataOriginSpec(providerId=[279])
+        test = StatisticalTestSpec(
+            test_type="MANN_WHITNEY_U_TEST",
+            metrics=[
+                CohortSpec(metric="DTN", data_origin=origin, filters=period("2025-10-01", "2025-12-31")),
+                CohortSpec(metric="DTN", data_origin=origin, filters=period("2026-01-01", "2026-03-31")),
+            ],
+        )
+        plan_executor._validate_statistical_tests_readiness(AnalysisPlan(statistical_tests=[test]), trace_id="trace-1")
+        result = StatisticalTestResult(test_type="MANN_WHITNEY_U_TEST", status="success", details={"cohort_a_size": 10, "cohort_b_size": 12})
 
         with (
-            patch.object(
-                plan_executor,
-                "_translate_mann_whitney_metrics",
-                return_value=["DTN"],
-            ),
-            patch.object(
-                plan_executor,
-                "_execute_mann_whitney_query",
-                return_value=expected,
-            ),
+            patch.object(plan_executor, "_translate_mann_whitney_metrics", return_value=["DTN"]),
+            patch.object(plan_executor, "_execute_mann_whitney_query", return_value=[result]) as query,
         ):
-            results = plan_executor._execute_temporal_pair_mann_whitney(
-                test_a=test_a,
-                test_b=test_b,
-                user_sub="user-1",
-                trace_id="trace-1",
-            )
+            plan_executor._execute_mann_whitney_test(test=test, user_sub="user-1", trace_id="trace-1")
 
-        self.assertEqual(results, expected)
-
-    def test_validate_statistical_tests_readiness_allows_temporal_pair(self) -> None:
-        test_a = StatisticalTestSpec(
-            test_type="MANN_WHITNEY_U_TEST",
-            metrics=[
-                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-            ],
-            filters=AndFilter(
-                and_=[
-                    DateFilter(operator="GE", value="2025-10-01"),
-                    DateFilter(operator="LE", value="2025-12-31"),
-                ]
-            ),
-        )
-        test_b = StatisticalTestSpec(
-            test_type="MANN_WHITNEY_U_TEST",
-            metrics=[
-                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-                CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
-            ],
-            filters=AndFilter(
-                and_=[
-                    DateFilter(operator="GE", value="2026-01-01"),
-                    DateFilter(operator="LE", value="2026-03-31"),
-                ]
-            ),
-        )
-        plan = AnalysisPlan(statistical_tests=[test_a, test_b])
-
-        plan_executor._validate_statistical_tests_readiness(plan, trace_id="trace-1")
+        sent = query.call_args.kwargs
+        self.assertEqual(sent["time_period_payload_a"], {"startDate": "2025-10-01", "endDate": "2025-12-31"})
+        self.assertEqual(sent["time_period_payload_b"], {"startDate": "2026-01-01", "endDate": "2026-03-31"})
+        self.assertEqual((sent["label_a"], sent["label_b"]), ("Q4 2025", "Q1 2026"))
+        self.assertEqual(plan_executor._label_from_date_bounds("2025-01-01", "2025-12-31", ""), "2025")
 
     def test_validate_statistical_tests_readiness_terminates_for_single_valid_test(self) -> None:
         # Regression test: a single valid two-cohort Mann-Whitney test must not hang.

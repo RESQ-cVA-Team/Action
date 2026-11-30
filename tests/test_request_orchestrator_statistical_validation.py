@@ -403,115 +403,32 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         self.assertEqual(outcome.reason, "missing_provider_cohorts")
         self.assertIn("providers", outcome.message or "")
 
-    def test_proceeds_for_quarter_vs_quarter_temporal_mann_whitney(self) -> None:
-        shared_origin = DataOriginSpec(providerId=[279])
-        plan = AnalysisPlan(
-            statistical_tests=[
-                StatisticalTestSpec(
-                    test_type="MANN_WHITNEY_U_TEST",
-                    metrics=[
-                        CohortSpec(metric="DTN", data_origin=shared_origin),
-                        CohortSpec(metric="DTN", data_origin=shared_origin),
-                    ],
-                    filters=AndFilter(
-                        and_=[
-                            DateFilter(operator="GE", value="2025-10-01"),
-                            DateFilter(operator="LE", value="2025-12-31"),
-                        ]
-                    ),
-                ),
-                StatisticalTestSpec(
-                    test_type="MANN_WHITNEY_U_TEST",
-                    metrics=[
-                        CohortSpec(metric="DTN", data_origin=shared_origin),
-                        CohortSpec(metric="DTN", data_origin=shared_origin),
-                    ],
-                    filters=AndFilter(
-                        and_=[
-                            DateFilter(operator="GE", value="2026-01-01"),
-                            DateFilter(operator="LE", value="2026-03-31"),
-                        ]
-                    ),
-                ),
-            ]
-        )
+    def test_proceeds_for_periods_as_cohorts(self) -> None:
+        origin = DataOriginSpec(providerId=[279])
 
-        with (
-            patch(
-                "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
-            ),
-            patch(
-                "src.planners.langchain.request_orchestrator.generate_analysis_plan",
-                return_value=plan,
-            ),
+        def period(start: str, end: str) -> AndFilter:
+            return AndFilter(and_=[DateFilter(operator="GE", value=start), DateFilter(operator="LE", value=end)])
+
+        for question, dates, periods in (
+            ("Compare my DTN for Q4 2025 and Q1 2026 using a Mann-Whitney U test", ["Q4 2025", "Q1 2026"], [("2025-10-01", "2025-12-31"), ("2026-01-01", "2026-03-31")]),
+            ("Compare DTN for 2025 and 2026 using Mann-Whitney U", ["2025", "2026"], [("2025-01-01", "2025-12-31"), ("2026-01-01", "2026-12-31")]),
         ):
-            outcome = orchestrate_visualization_request(
-                question="Compare my DTN for Q4 2025 and Q1 2026 using a Mann-Whitney U test",
-                entities={
-                    "metric": ["DTN"],
-                    "date": ["Q4 2025", "Q1 2026"],
-                },
-                include_plan=True,
-            )
-
-        self.assertEqual(outcome.decision, "proceed")
-        self.assertIsNotNone(outcome.plan)
-
-    def test_proceeds_for_year_vs_year_temporal_mann_whitney(self) -> None:
-        shared_origin = DataOriginSpec(providerId=[279])
-        plan = AnalysisPlan(
-            statistical_tests=[
-                StatisticalTestSpec(
-                    test_type="MANN_WHITNEY_U_TEST",
-                    metrics=[
-                        CohortSpec(metric="DTN", data_origin=shared_origin),
-                        CohortSpec(metric="DTN", data_origin=shared_origin),
-                    ],
-                    filters=AndFilter(
-                        and_=[
-                            DateFilter(operator="GE", value="2025-01-01"),
-                            DateFilter(operator="LE", value="2025-12-31"),
-                        ]
-                    ),
+            cohorts = [CohortSpec(metric="DTN", data_origin=origin, filters=period(start, end)) for start, end in periods]
+            plan = AnalysisPlan(statistical_tests=[StatisticalTestSpec(test_type="MANN_WHITNEY_U_TEST", metrics=cohorts)])
+            with (
+                patch(
+                    "src.planners.langchain.request_orchestrator._decision_stage",
+                    return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
                 ),
-                StatisticalTestSpec(
-                    test_type="MANN_WHITNEY_U_TEST",
-                    metrics=[
-                        CohortSpec(metric="DTN", data_origin=shared_origin),
-                        CohortSpec(metric="DTN", data_origin=shared_origin),
-                    ],
-                    filters=AndFilter(
-                        and_=[
-                            DateFilter(operator="GE", value="2026-01-01"),
-                            DateFilter(operator="LE", value="2026-12-31"),
-                        ]
-                    ),
+                patch(
+                    "src.planners.langchain.request_orchestrator.generate_analysis_plan",
+                    return_value=plan,
                 ),
-            ]
-        )
+            ):
+                outcome = orchestrate_visualization_request(question=question, entities={"metric": ["DTN"], "date": dates}, include_plan=True)
 
-        with (
-            patch(
-                "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
-            ),
-            patch(
-                "src.planners.langchain.request_orchestrator.generate_analysis_plan",
-                return_value=plan,
-            ),
-        ):
-            outcome = orchestrate_visualization_request(
-                question="Compare DTN for 2025 and 2026 using Mann-Whitney U",
-                entities={
-                    "metric": ["DTN"],
-                    "date": ["2025", "2026"],
-                },
-                include_plan=True,
-            )
-
-        self.assertEqual(outcome.decision, "proceed")
-        self.assertIsNotNone(outcome.plan)
+            self.assertEqual(outcome.decision, "proceed", question)
+            self.assertIsNotNone(outcome.plan)
 
     def test_still_clarifies_for_single_iso_date_range_without_cohorts(self) -> None:
         with patch(

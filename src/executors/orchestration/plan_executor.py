@@ -262,13 +262,23 @@ def _cohort_case_filter(base_filter: Optional[Any], metric: Optional[Any]) -> Op
     return create_and_filter(base_filter, own)
 
 
+def _cohort_time_period(case_filter: Optional[Any]) -> Dict[str, str]:
+    """The cohort's dates, or the default window a chart without dates gets."""
+    start, end = _collect_date_bounds(case_filter)
+    if start is None or end is None:
+        start, end = default_time_bounds()
+    return {"startDate": start, "endDate": end}
+
+
 def _cohort_label(metric: Optional[Any], fallback: str) -> str:
-    """The cohort's scope label and the patients its filters keep."""
+    """The cohort's scope label, the patients its filters keep and its own period."""
     scope = getattr(metric, "origin_scope", None)
     scope_label = scope.label.strip() if scope is not None and scope.label and scope.label.strip() else None
     filters = getattr(metric, "filters", None)
-    patients = format_filter_text(filters, include_date=False) if filters is not None else None
-    return ", ".join(part for part in (scope_label, patients) if part) or fallback
+    patients = format_filter_text(filters, include_date=False) if filters is not None else ""
+    start, end = _collect_date_bounds(to_gql_filter(filters))
+    period = _label_from_date_bounds(start, end, "") if start and end else None
+    return ", ".join(part for part in (scope_label, patients if patients != "all patients" else None, period) if part) or fallback
 
 
 def _translate_mann_whitney_metrics(metrics: List[Any], trace_id: str) -> List[str]:
@@ -316,6 +326,8 @@ def _label_from_date_bounds(start_date: Optional[str], end_date: Optional[str], 
         ("10-01", "12-31"): "Q4",
     }
     if len(start_date) >= 10 and len(end_date) >= 10 and start_date[:4] == end_date[:4]:
+        if (start_date[5:10], end_date[5:10]) == ("01-01", "12-31"):
+            return start_date[:4]
         quarter = quarter_lookup.get((start_date[5:10], end_date[5:10]))
         if quarter is not None:
             return f"{quarter} {start_date[:4]}"
@@ -489,84 +501,6 @@ query MannWhitney($metric: [StatisticsMetricEnum!]!, $cohortA: CohortFilterInput
     return out
 
 
-def _can_pair_temporal_mann_whitney_tests(test_a: StatisticalTestSpec, test_b: StatisticalTestSpec) -> bool:
-    if test_a.group_by is not None or test_b.group_by is not None:
-        return False
-    if test_a.filters is None or test_b.filters is None:
-        return False
-
-    metrics_a = [m.metric.strip().upper() for m in (test_a.metrics or []) if m.metric and m.metric.strip()]
-    metrics_b = [m.metric.strip().upper() for m in (test_b.metrics or []) if m.metric and m.metric.strip()]
-    if not metrics_a or not metrics_b:
-        return False
-    return metrics_a == metrics_b
-
-
-def _execute_temporal_pair_mann_whitney(
-    test_a: StatisticalTestSpec,
-    test_b: StatisticalTestSpec,
-    user_sub: str,
-    trace_id: str,
-    job_id: Optional[str] = None,
-) -> List[StatisticalTestResult]:
-    metrics = list(test_a.metrics or [])
-    metric_values = _translate_mann_whitney_metrics(metrics, trace_id)
-
-    metric_a = metrics[0] if len(metrics) > 0 else None
-    metric_b = metrics[1] if len(metrics) > 1 else None
-    shared_origin = (metric_a.data_origin if metric_a is not None else None) or (metric_b.data_origin if metric_b is not None else None)
-    if shared_origin is None:
-        raise VisualizationExecutionError(
-            user_message=("Please specify both cohorts explicitly for the Mann-Whitney U test, including the hospitals or groups you want to compare."),
-            reason="missing_statistical_cohorts",
-            code="EXEC_STATS_MISSING_COHORTS",
-            trace_id=trace_id,
-            clarification_type="analysis_plan",
-            clarification_options=[],
-        )
-    data_origin_payload = cast(Any, shared_origin).model_dump(by_alias=True, exclude_none=True)
-
-    filter_a = to_gql_filter(test_a.filters)
-    filter_b = to_gql_filter(test_b.filters)
-
-    start_a, end_a = _collect_date_bounds(filter_a)
-    start_b, end_b = _collect_date_bounds(filter_b)
-    label_a = _label_from_date_bounds(start_a, end_a, "Cohort A")
-    label_b = _label_from_date_bounds(start_b, end_b, "Cohort B")
-
-    shared_start_candidates = [candidate for candidate in [start_a, start_b] if candidate]
-    shared_end_candidates = [candidate for candidate in [end_a, end_b] if candidate]
-    if not shared_start_candidates or not shared_end_candidates:
-        raise VisualizationExecutionError(
-            user_message=("Temporal Mann-Whitney U requires explicit start and end dates for both cohorts."),
-            reason="missing_statistical_date_bounds",
-            code="EXEC_STATS_MISSING_DATE_BOUNDS",
-            trace_id=trace_id,
-            clarification_type="analysis_plan",
-            clarification_options=[],
-        )
-    shared_time_period = {
-        "startDate": min(shared_start_candidates),
-        "endDate": max(shared_end_candidates),
-    }
-
-    results = _execute_mann_whitney_query(
-        metric_values=metric_values,
-        user_sub=user_sub,
-        job_id=job_id,
-        trace_id=trace_id,
-        label_a=label_a,
-        label_b=label_b,
-        data_origin_payload_a=data_origin_payload,
-        data_origin_payload_b=data_origin_payload,
-        time_period_payload_a=shared_time_period,
-        time_period_payload_b=shared_time_period,
-        cohort_filter_a=filter_a,
-        cohort_filter_b=filter_b,
-    )
-    return results
-
-
 # How the data API words a refusal: "No permission to calculate KPIs ...",
 # "... is not allowed due to missing permissions for the following data origins".
 _REFUSAL_WORDS = ("permission", "not authorized", "unauthorized", "not allowed")
@@ -704,13 +638,8 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
     label_a = _cohort_label(metric_a, "Cohort A")
     label_b = _cohort_label(metric_b, "Cohort B")
 
-    start_bound, end_bound = _collect_date_bounds(base_filter)
-    if start_bound is None or end_bound is None:
-        # Mirror TimePeriod's implicit default window (see default_time_bounds) so a
-        # Mann-Whitney request without explicit dates behaves the same as a chart
-        # request without explicit dates, instead of rejecting outright.
-        start_bound, end_bound = default_time_bounds()
-    time_period_payload = {"startDate": start_bound, "endDate": end_bound}
+    case_filter_a = _cohort_case_filter(base_filter, metric_a)
+    case_filter_b = _cohort_case_filter(base_filter, metric_b)
     results = _execute_mann_whitney_query(
         metric_values=metric_values,
         user_sub=user_sub,
@@ -720,10 +649,10 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
         label_b=label_b,
         data_origin_payload_a=data_origin_payload_a,
         data_origin_payload_b=data_origin_payload_b,
-        time_period_payload_a=time_period_payload,
-        time_period_payload_b=time_period_payload,
-        cohort_filter_a=_cohort_case_filter(base_filter, metric_a),
-        cohort_filter_b=_cohort_case_filter(base_filter, metric_b),
+        time_period_payload_a=_cohort_time_period(case_filter_a),
+        time_period_payload_b=_cohort_time_period(case_filter_b),
+        cohort_filter_a=case_filter_a,
+        cohort_filter_b=case_filter_b,
     )
     return _ensure_mann_whitney_cohort_viability(results, trace_id)
 
@@ -732,28 +661,8 @@ def _execute_statistical_tests(plan: AnalysisPlan, user_sub: str, trace_id: str,
     tests = plan.statistical_tests or []
     results: List[StatisticalTestResult] = []
 
-    index = 0
-    while index < len(tests):
-        test = tests[index]
-        test_type = (test.test_type or "").upper().strip()
-        if test_type == "MANN_WHITNEY_U_TEST":
-            if index + 1 < len(tests):
-                next_test = tests[index + 1]
-                next_type = (next_test.test_type or "").upper().strip()
-                if next_type == "MANN_WHITNEY_U_TEST" and _can_pair_temporal_mann_whitney_tests(test, next_test):
-                    results.extend(
-                        _execute_temporal_pair_mann_whitney(
-                            test_a=test,
-                            test_b=next_test,
-                            user_sub=user_sub,
-                            job_id=job_id,
-                            trace_id=trace_id,
-                        )
-                    )
-                    index += 2
-                    continue
-            results.extend(_execute_mann_whitney_test(test=test, user_sub=user_sub, job_id=job_id, trace_id=trace_id))
-        else:
+    for test in tests:
+        if (test.test_type or "").upper().strip() != "MANN_WHITNEY_U_TEST":
             raise VisualizationExecutionError(
                 user_message=("I cannot run the requested statistical test type yet. Please use a supported test type."),
                 reason="unsupported_statistical_test_type",
@@ -762,7 +671,7 @@ def _execute_statistical_tests(plan: AnalysisPlan, user_sub: str, trace_id: str,
                 clarification_type="analysis_plan",
                 clarification_options=[],
             )
-        index += 1
+        results.extend(_execute_mann_whitney_test(test=test, user_sub=user_sub, job_id=job_id, trace_id=trace_id))
 
     return results
 
@@ -779,13 +688,6 @@ def _validate_statistical_tests_readiness(plan: AnalysisPlan, trace_id: str) -> 
         if test_type != "MANN_WHITNEY_U_TEST":
             index += 1
             continue
-
-        if index + 1 < len(tests):
-            next_test = tests[index + 1]
-            next_type = (next_test.test_type or "").upper().strip()
-            if next_type == "MANN_WHITNEY_U_TEST" and _can_pair_temporal_mann_whitney_tests(test, next_test):
-                index += 2
-                continue
 
         metrics = list(test.metrics or [])
         if len(metrics) < 2:
