@@ -775,6 +775,8 @@ _ORIGIN_SCOPE_TYPES = {
     "country_average",
     "all_accessible",
 }
+# Scope types that name their hospitals by themselves; the resolver reads no value.
+_SCOPES_WITHOUT_VALUE = {"mine", "all_accessible"}
 
 
 class OriginScopeSpec(BaseModel):
@@ -817,6 +819,12 @@ class OriginScopeSpec(BaseModel):
         if len(token) != 2 or not token.isalpha():
             raise ValueError("countryCode must be a 2-letter ISO country code")
         return token
+
+    @model_validator(mode="after")
+    def validate_value_names_hospitals(self) -> "OriginScopeSpec":
+        if self.scope_type in _SCOPES_WITHOUT_VALUE and self.value is not None:
+            raise ValueError(f"A {self.scope_type} scope takes no value: it is always the same hospitals. A group of patients (sex, stroke type, age) is a filter, not a scope.")
+        return self
 
 
 class MetricSpec(BaseModel):

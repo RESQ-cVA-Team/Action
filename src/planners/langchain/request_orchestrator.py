@@ -1800,36 +1800,21 @@ def _build_deterministic_statistical_plan(
     )
 
 
-def _has_distinct_metric_cohorts(metric_a: Optional[Any], metric_b: Optional[Any]) -> bool:
-    if metric_a is None or metric_b is None:
-        return False
+def _cohort(metric: Optional[MetricSpec]) -> Optional[Dict[str, Any]]:
+    """The data a test entry is drawn from, as the resolver reads it: its data
+    origin, else its scope. A label names nothing."""
+    if metric is None:
+        return None
+    if metric.data_origin is not None:
+        return {"origin": metric.data_origin.model_dump(exclude_none=True)}
+    if metric.origin_scope is not None:
+        return {"scope": metric.origin_scope.model_dump(exclude={"label"}, exclude_none=True)}
+    return None
 
-    metric_a_origin = getattr(metric_a, "data_origin", None)
-    metric_b_origin = getattr(metric_b, "data_origin", None)
-    metric_a_scope = getattr(metric_a, "origin_scope", None)
-    metric_b_scope = getattr(metric_b, "origin_scope", None)
 
-    if metric_a_origin is not None and metric_b_origin is not None:
-        origin_a_payload = metric_a_origin.model_dump(by_alias=True, exclude_none=True)
-        origin_b_payload = metric_b_origin.model_dump(by_alias=True, exclude_none=True)
-        if origin_a_payload != origin_b_payload:
-            return True
-
-    if metric_a_scope is not None and metric_b_scope is not None:
-        scope_a_payload = metric_a_scope.model_dump(by_alias=True, exclude_none=True)
-        scope_b_payload = metric_b_scope.model_dump(by_alias=True, exclude_none=True)
-        if scope_a_payload != scope_b_payload:
-            return True
-
-    if metric_a_origin is None or metric_b_origin is None:
-        return False
-
-    label_a = getattr(metric_a_scope, "label", None)
-    label_b = getattr(metric_b_scope, "label", None)
-    if isinstance(label_a, str) and isinstance(label_b, str):
-        return bool(label_a.strip() and label_b.strip() and label_a.strip() != label_b.strip())
-
-    return False
+def _has_distinct_metric_cohorts(metric_a: Optional[MetricSpec], metric_b: Optional[MetricSpec]) -> bool:
+    cohort_a, cohort_b = _cohort(metric_a), _cohort(metric_b)
+    return cohort_a is not None and cohort_b is not None and cohort_a != cohort_b
 
 
 def _validate_statistical_plan_readiness(plan: AnalysisPlan) -> Optional[VisualizationRequestOutcome]:

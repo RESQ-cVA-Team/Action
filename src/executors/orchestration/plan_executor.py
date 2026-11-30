@@ -239,36 +239,13 @@ def _serialize_case_filter_input(filter_obj: Optional[Any]) -> Optional[Dict[str
 
 
 def _has_distinct_metric_cohorts(metric_a: Optional[Any], metric_b: Optional[Any]) -> bool:
-    if metric_a is None or metric_b is None:
+    """Whether two resolved test entries query different data. Only their data
+    origins say: scopes that resolve alike and labels name the same data."""
+    origin_a = getattr(metric_a, "data_origin", None)
+    origin_b = getattr(metric_b, "data_origin", None)
+    if origin_a is None or origin_b is None:
         return False
-
-    metric_a_origin = getattr(metric_a, "data_origin", None)
-    metric_b_origin = getattr(metric_b, "data_origin", None)
-    metric_a_scope = getattr(metric_a, "origin_scope", None)
-    metric_b_scope = getattr(metric_b, "origin_scope", None)
-
-    if metric_a_origin is None or metric_b_origin is None:
-        return False
-
-    origin_a_payload = metric_a_origin.model_dump(by_alias=True, exclude_none=True)
-    origin_b_payload = metric_b_origin.model_dump(by_alias=True, exclude_none=True)
-    if origin_a_payload != origin_b_payload:
-        return True
-
-    if metric_a_scope is None or metric_b_scope is None:
-        return False
-
-    scope_a_payload = metric_a_scope.model_dump(by_alias=True, exclude_none=True)
-    scope_b_payload = metric_b_scope.model_dump(by_alias=True, exclude_none=True)
-    if scope_a_payload != scope_b_payload:
-        return True
-
-    label_a = getattr(metric_a_scope, "label", None)
-    label_b = getattr(metric_b_scope, "label", None)
-    if isinstance(label_a, str) and isinstance(label_b, str):
-        return bool(label_a.strip() and label_b.strip() and label_a.strip() != label_b.strip())
-
-    return False
+    return bool(origin_a.model_dump(exclude_none=True) != origin_b.model_dump(exclude_none=True))
 
 
 def _translate_mann_whitney_metrics(metrics: List[Any], trace_id: str) -> List[str]:
@@ -687,23 +664,10 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
     metric_a_scope = metric_a.origin_scope if metric_a is not None else None
     metric_b_scope = metric_b.origin_scope if metric_b is not None else None
 
-    data_origin_payload_a: Optional[Dict[str, Any]] = None
-    data_origin_payload_b: Optional[Dict[str, Any]] = None
-    label_a = "Cohort A"
-    label_b = "Cohort B"
     cohort_filter_a = base_filter
     cohort_filter_b = base_filter
 
-    if _has_distinct_metric_cohorts(metric_a, metric_b):
-        origin_a = cast(Any, metric_a_origin)
-        origin_b = cast(Any, metric_b_origin)
-        data_origin_payload_a = origin_a.model_dump(by_alias=True, exclude_none=True)
-        data_origin_payload_b = origin_b.model_dump(by_alias=True, exclude_none=True)
-        if metric_a_scope is not None and metric_a_scope.label and metric_a_scope.label.strip():
-            label_a = metric_a_scope.label.strip()
-        if metric_b_scope is not None and metric_b_scope.label and metric_b_scope.label.strip():
-            label_b = metric_b_scope.label.strip()
-    else:
+    if not _has_distinct_metric_cohorts(metric_a, metric_b):
         raise VisualizationExecutionError(
             user_message=("Mann-Whitney U requires two explicit cohorts. Please provide both cohort A and cohort B with distinct scopes."),
             reason="missing_statistical_cohorts",
@@ -712,16 +676,11 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
             clarification_type="analysis_plan",
             clarification_options=[],
         )
+    data_origin_payload_a: Dict[str, Any] = cast(Any, metric_a_origin).model_dump(by_alias=True, exclude_none=True)
+    data_origin_payload_b: Dict[str, Any] = cast(Any, metric_b_origin).model_dump(by_alias=True, exclude_none=True)
+    label_a = metric_a_scope.label.strip() if metric_a_scope is not None and metric_a_scope.label and metric_a_scope.label.strip() else "Cohort A"
+    label_b = metric_b_scope.label.strip() if metric_b_scope is not None and metric_b_scope.label and metric_b_scope.label.strip() else "Cohort B"
 
-    if data_origin_payload_a is None or data_origin_payload_b is None:
-        raise VisualizationExecutionError(
-            user_message=("Please provide explicit cohort origins for both cohorts, such as provider IDs or provider-group IDs."),
-            reason="missing_statistical_cohorts",
-            code="EXEC_STATS_MISSING_COHORTS",
-            trace_id=trace_id,
-            clarification_type="analysis_plan",
-            clarification_options=[],
-        )
     start_bound, end_bound = _collect_date_bounds(base_filter)
     if start_bound is None or end_bound is None:
         # Mirror TimePeriod's implicit default window (see default_time_bounds) so a

@@ -1,4 +1,5 @@
 import unittest
+from typing import cast
 from unittest.mock import patch
 
 from src.domain.langchain.schema import (
@@ -18,6 +19,7 @@ from src.planners.langchain.request_orchestrator import (
     VisualizationRequestOutcome,
     _detect_unsupported_risk_factor_filter,
     _normalize_plan_semantic_splits,
+    _validate_statistical_plan_readiness,
     orchestrate_visualization_request,
 )
 
@@ -281,22 +283,30 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         self.assertEqual(outcome.reason, "missing_statistical_cohorts")
         self.assertIn("two distinct cohorts", outcome.message or "")
 
+    def test_cohorts_differing_only_in_a_label_or_an_overridden_scope_are_the_same_data(self) -> None:
+        for metrics in (
+            [
+                MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="Male")),
+                MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="Female")),
+            ],
+            [
+                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]), origin_scope=OriginScopeSpec(scopeType="mine")),
+                MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]), origin_scope=OriginScopeSpec(scopeType="country_code", countryCode="CZ")),
+            ],
+        ):
+            plan = AnalysisPlan(statistical_tests=[StatisticalTestSpec(test_type="MANN_WHITNEY_U_TEST", metrics=metrics)])
+            outcome = _validate_statistical_plan_readiness(plan)
+            self.assertIsNotNone(outcome)
+            self.assertEqual(cast(VisualizationRequestOutcome, outcome).reason, "missing_statistical_cohorts")
+
     def test_proceeds_when_distinct_cohorts_are_present(self) -> None:
         plan = AnalysisPlan(
             statistical_tests=[
                 StatisticalTestSpec(
                     test_type="MANN_WHITNEY_U_TEST",
                     metrics=[
-                        MetricSpec(
-                            metric="DTN",
-                            data_origin=DataOriginSpec(providerId=[1]),
-                            origin_scope=OriginScopeSpec(scopeType="mine", label="male cohort"),
-                        ),
-                        MetricSpec(
-                            metric="DTN",
-                            data_origin=DataOriginSpec(providerId=[1]),
-                            origin_scope=OriginScopeSpec(scopeType="country_code", countryCode="CZ", label="female cohort"),
-                        ),
+                        MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="mine", label="My hospital")),
+                        MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="provider_name", value="Hospital Alpha", label="Hospital Alpha")),
                     ],
                 )
             ]
