@@ -6,6 +6,13 @@ from src.executors.planning import origin_scope_resolver
 
 
 class OriginScopeResolverSemanticsTests(unittest.TestCase):
+    def test_a_scope_that_names_its_own_hospitals_takes_no_value(self) -> None:
+        for scope_type in ("mine", "all_accessible"):
+            with self.assertRaisesRegex(ValueError, "takes no value"):
+                S.OriginScopeSpec(scopeType=scope_type, value="MALE")
+            self.assertIsNone(S.OriginScopeSpec(scopeType=scope_type, label="My hospital").value)
+        self.assertEqual(S.OriginScopeSpec(scopeType="provider_name", value="Hospital Alpha").value, "Hospital Alpha")
+
     def test_resolve_metric_origin_preserves_category_detail(self) -> None:
         metric = S.MetricSpec(
             metric="AA_DTN_LE60",
