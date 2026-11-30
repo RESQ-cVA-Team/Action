@@ -1170,6 +1170,43 @@ def _option_key_named(metric_code: str, text: str) -> Optional[str]:
     return None
 
 
+@lru_cache(maxsize=1)
+def _all_hospitals_phrases() -> List[str]:
+    """The SSOT names of the ALL scope in every language, but the bare word
+    ("all patients" names no hospitals)."""
+    item = next((item for item in ssot_loader.get_ssot_items("ScopeType.yml") if item.get("canonical") == "ALL"), {})
+    names = [str(name) for names in (item.get("synonyms") or {}).values() for name in names or []]
+    return [phrase for phrase in (ssot_loader.normalize_metric_text_key(name) for name in names) if " " in phrase]
+
+
+def _drop_unrequested_all_hospitals_scopes(plan: AnalysisPlan, question: str, entities: Dict[str, Any]) -> AnalysisPlan:
+    """The planner writes an all_accessible scope where no hospital is named
+    (a test of two stroke types, a test on a chart of my hospital); every
+    hospital the user can see is then charted, and a test over them is
+    refused. It is kept when the request names all hospitals, or the previous
+    plan an edit carries over has it; otherwise the entry takes the default
+    scope."""
+    words = ssot_loader.normalize_metric_text_key(_user_words(question))
+    previous_plan = question.split(NEWEST_INSTRUCTION)[0] if NEWEST_INSTRUCTION in (question or "") else ""
+    if (
+        any(scope.scope_type == "all_accessible" for scope in _extract_semantic_scopes(entities))
+        or any(re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", words) for phrase in _all_hospitals_phrases())
+        or re.search(r'"scope_type":\s*"all_accessible"', previous_plan, re.IGNORECASE)
+    ):
+        return plan
+
+    def default_scope(metrics: List[Any]) -> List[Any]:
+        return [metric.model_copy(update={"origin_scope": None}) if metric.origin_scope is not None and metric.origin_scope.scope_type == "all_accessible" else metric for metric in metrics]
+
+    charts = [chart.model_copy(update={"metrics": default_scope(list(chart.metrics))}) for chart in plan.charts or []]
+    tests = [test.model_copy(update={"metrics": default_scope(list(test.metrics))}) for test in plan.statistical_tests or []]
+    values = default_scope(list(plan.values or []))
+    if charts == list(plan.charts or []) and tests == list(plan.statistical_tests or []) and values == list(plan.values or []):
+        return plan
+    logger.info("Dropping all-hospitals scopes the request does not name")
+    return plan.model_copy(update={"charts": charts or None, "statistical_tests": tests or None, "values": values or None})
+
+
 def _drop_hospital_scopes_from_metric_words(plan: AnalysisPlan, entities: Dict[str, Any]) -> AnalysisPlan:
     """Drop hospital/group name scopes the planner read out of the metric's own name.
 
@@ -1278,6 +1315,7 @@ def _normalize_generated_plan(plan: AnalysisPlan, question: str, entities: Dict[
     plan = _normalize_plan_semantic_splits(plan)
     plan = _split_mixed_unit_charts(plan)
     plan = _drop_hospital_scopes_from_metric_words(plan, entities)
+    plan = _drop_unrequested_all_hospitals_scopes(plan, question, entities)
     plan = _drop_unrequested_explicit_periods(plan, question, entities)
     return _default_trend_grain(plan)
 
