@@ -81,3 +81,19 @@ def test_a_request_that_is_not_plain_is_planned_in_one_call() -> None:
     plan, labels = _planner_calls([_plan_json("LINE", "DTN")], "Show DTN per quarter for female patients over 60", {"metric": "DTN", "sex": "FEMALE", "age_lower": 60})
     assert plan.charts is not None and plan.charts[0].metrics[0].metric == "DTN"
     assert labels == ["plan_chain_attempt_1"]
+
+
+def test_a_metric_filtered_on_or_split_by_counts_as_planned() -> None:
+    # "DTN for patients who had a thrombectomy" names THROMBECTOMY as a metric; the plan filters on it.
+    semantics = {"intent": "TREND", "measure": {"type": "MEDIAN"}, "time": {"grain": "QUARTER"}}
+    on_thrombectomy = {"type": "BooleanFilter", "boolean_type": "THROMBECTOMY", "value": True}
+    chart = AnalysisPlan.model_validate({"charts": [{"chart_type": "BAR", "metrics": [{"metric": "DTN"}], "semantics": semantics, "filters": on_thrombectomy}]})
+    assert _plain_plan_mismatch({"metric": ["DTN", "THROMBECTOMY"], "chart_type": "BAR"}, chart) is None
+    value = AnalysisPlan.model_validate({"values": [{"metric": "DTN", "measure": {"type": "MEDIAN"}, "filters": {"type": "AndFilter", "and_": [on_thrombectomy]}}]})
+    assert _plain_plan_mismatch({"metric": ["DTN", "THROMBECTOMY"]}, value) is None
+    by_nihss = {"intent": "DISTRIBUTION", "measure": {"type": "DISTRIBUTION"}, "splits": [{"kind": "NIHSS", "buckets": [{"min": 0, "max": 10}, {"min": 10, "max": 42}]}]}
+    grouped = AnalysisPlan.model_validate({"charts": [{"chart_type": "BAR", "metrics": [{"metric": "DTN"}], "semantics": by_nihss}]})
+    assert _plain_plan_mismatch({"metric": ["DTN", "ADMISSION_NIHSS"]}, grouped) is None
+    # Still left out when neither charted, grouped by nor filtered on.
+    plain = AnalysisPlan.model_validate({"charts": [{"chart_type": "BAR", "metrics": [{"metric": "DTN"}], "semantics": semantics}]})
+    assert "leaves out the requested metric(s) THROMBECTOMY" in (_plain_plan_mismatch({"metric": ["DTN", "THROMBECTOMY"], "chart_type": "BAR"}, plain) or "")
