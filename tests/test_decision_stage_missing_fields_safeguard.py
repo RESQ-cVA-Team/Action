@@ -663,7 +663,7 @@ class RangeClarificationTests(unittest.TestCase):
         self.assertEqual(outcome.decision, "clarify")
 
 
-class StatisticalTestTypeOnChartRequestTests(unittest.TestCase):
+class ChartRequestNeedsOnlyAMetricTests(unittest.TestCase):
     _ASKS_FOR_A_TEST = {
         "decision": "clarify",
         "reason": "missing_required_fields",
@@ -677,6 +677,9 @@ class StatisticalTestTypeOnChartRequestTests(unittest.TestCase):
         with patch("src.planners.langchain.request_orchestrator._invoke_chain", return_value=response):
             return _decision_stage(question=question, entities=entities, language="en")
 
+    def _asks_for(self, *fields: str) -> dict:
+        return dict(self._ASKS_FOR_A_TEST, missing_fields=list(fields), clarification_type=fields[0], message=f"Please specify the {fields[0]}.")
+
     def test_a_chart_request_never_needs_a_test_type(self) -> None:
         outcome = self._run(
             self._ASKS_FOR_A_TEST,
@@ -687,11 +690,13 @@ class StatisticalTestTypeOnChartRequestTests(unittest.TestCase):
         self.assertEqual(outcome.decision, "proceed")
         self.assertEqual(outcome.reason, "all_required_fields_present")
 
-    def test_a_test_type_claimed_together_with_chart_type_is_dropped_too(self) -> None:
-        response = dict(self._ASKS_FOR_A_TEST, missing_fields=["statistical_test_type", "chart_type"])
-        outcome = self._run(response, "Make me an admission nihss of only patients older than 60 years", {"metric": "ADMISSION_NIHSS"})
-
-        self.assertEqual(outcome.decision, "proceed")
+    def test_any_other_field_claimed_with_a_metric_present_proceeds(self) -> None:
+        # Live: "Please specify the time scope for the CT scan percentage." and
+        # "Please specify the stroke type for the chart."
+        question = "What percentage of my patients had a CT scan in 2025?"
+        for fields in (["time_scope"], ["stroke_type"], ["chart_type"], ["statistical_test_type", "chart_type"], ["statistical_test_type", "statistical_cohorts"]):
+            outcome = self._run(self._asks_for(*fields), question, {"hospital_scope_reference": "MY", "metric": "IMAGING_TYPE"})
+            self.assertEqual(outcome.decision, "proceed", fields)
 
     def test_a_request_that_names_a_test_still_asks(self) -> None:
         outcome = self._run(self._ASKS_FOR_A_TEST, "run a statistical test on my dtn for Q4 2025 and Q1 2026", {"metric": "DTN"})
@@ -699,9 +704,28 @@ class StatisticalTestTypeOnChartRequestTests(unittest.TestCase):
         self.assertEqual(outcome.decision, "clarify")
         self.assertEqual(outcome.missing_fields, ["statistical_test_type"])
 
-    def test_other_claimed_fields_are_left_to_the_model(self) -> None:
-        response = dict(self._ASKS_FOR_A_TEST, missing_fields=["statistical_test_type", "statistical_cohorts"])
-        outcome = self._run(response, "Make me an admission nihss of only patients older than 60 years", {"metric": "ADMISSION_NIHSS"})
+    def test_a_missing_field_claim_without_fields_proceeds_too(self) -> None:
+        outcome = self._run(dict(self._asks_for("time_scope"), missing_fields=None), "What percentage of my patients had a CT scan in 2025?", {"metric": "IMAGING_TYPE"})
+
+        self.assertEqual(outcome.decision, "proceed")
+
+    def test_an_ambiguity_keeps_its_question(self) -> None:
+        # Two resolved metrics: the metric question stands whatever field the reply names.
+        ambiguous = dict(self._asks_for("metric_choice"), reason="ambiguous_request")
+        outcome = self._run(ambiguous, "Show thrombolysis dose", {"metric": ["THROMBOLYSIS_DRUG_DOSE", "THROMBOLYSIS"]})
+
+        self.assertEqual(outcome.decision, "clarify")
+        self.assertEqual(outcome.clarification_type, "metric")
+
+    def test_a_request_the_decision_stage_calls_a_test_keeps_its_question(self) -> None:
+        # Czech: "Is DTN different between my hospital and the country?" names no English test word.
+        response = dict(self._asks_for("statistical_cohorts"), answer_form="test")
+        outcome = self._run(response, "Liší se DTN mezi mou nemocnicí a zemí?", {"metric": "DTN"})
+
+        self.assertEqual(outcome.decision, "clarify")
+
+    def test_without_a_metric_the_question_stands(self) -> None:
+        outcome = self._run(self._asks_for("time_scope"), "What percentage of my patients had it in 2025?", {"hospital_scope_reference": "MY"})
 
         self.assertEqual(outcome.decision, "clarify")
 
