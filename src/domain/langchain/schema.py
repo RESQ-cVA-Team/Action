@@ -962,17 +962,34 @@ class ChartSpec(BaseModel):
         return self
 
 
+class CohortSpec(MetricSpec):
+    """One cohort of a statistical test: the metric from its scope, for the
+    patients its filters keep (a sex, a stroke type, an age range)."""
+
+    filters: Optional[FilterNode] = None
+
+    @field_validator("filters", mode="before")
+    def normalize_filters(cls, v: Any) -> Any:
+        return _normalize_filter_node(v)
+
+    @model_validator(mode="after")
+    def validate_cohort_filters(self) -> "CohortSpec":
+        if _has_date_filter(self.filters):
+            raise ValueError("A cohort's dates go in the test's filters; periods are compared as two tests.")
+        return self
+
+
 class StatisticalTestSpec(BaseModel):
     """
     Specification for a statistical test to be performed.
 
     Attributes:
         test_type: The statistical test type (must be in StatisticalTestType).
-        metrics: List of metrics to include in the test.
+        metrics: The two cohorts compared, one entry each; filters apply to both.
     """
 
     test_type: str = _allowed(StatisticalTestType)
-    metrics: List[MetricSpec]
+    metrics: List[CohortSpec]
     group_by: Optional[List[GroupBySpec]] = None
     filters: Optional[FilterNode] = None
 

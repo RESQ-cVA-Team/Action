@@ -725,6 +725,9 @@ def serialize_plan_for_frontend(plan: Any) -> Dict[str, Any]:
             metrics: List[Dict[str, Any]] = []
             for item in cast(List[Any], metrics_any):
                 preview = _metric_preview(item)
+                cohort_filters = _filter_preview(_mapping_to_dict(item).get("filters"))
+                if preview and cohort_filters:
+                    preview["filters"] = cohort_filters
                 if preview:
                     metrics.append(preview)
             if metrics:

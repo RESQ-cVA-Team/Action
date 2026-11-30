@@ -8,9 +8,10 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field
 from functools import lru_cache
 from threading import Lock
-from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, cast, get_args
+from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Union, cast, get_args
 
 from langchain_core.prompts import ChatPromptTemplate
+from pydantic import ValidationError
 
 from src.domain.langchain.schema import (
     TIME_INTERVALS,
@@ -19,12 +20,15 @@ from src.domain.langchain.schema import (
     AnswerForm,
     ChartSpec,
     ChartType,
+    CohortSpec,
     DataOriginSpec,
     DateFilter,
     MetricSpec,
     OriginScopeSpec,
+    SexFilter,
     SplitSpec,
     StatisticalTestSpec,
+    StrokeFilter,
     TimeSemanticsSpec,
     ValueSpec,
 )
@@ -1726,6 +1730,19 @@ def _extract_semantic_scopes(entities: Dict[str, Any]) -> List[OriginScopeSpec]:
     return scopes
 
 
+def _patient_cohort_filters(entities: Dict[str, Any]) -> Optional[List[Union[SexFilter, StrokeFilter]]]:
+    """Two sexes or two stroke types named: the filters of the two cohorts. A
+    value the filter does not take leaves the cohorts to the planner."""
+    for key, filter_type in (("sex", SexFilter), ("stroke_type", StrokeFilter)):
+        values = list(dict.fromkeys(value.upper() for value in _extract_string_list(entities.get(key))))
+        if len(values) == 2:
+            try:
+                return [filter_type(value=value) for value in values]
+            except ValidationError:
+                return None
+    return None
+
+
 def _build_deterministic_statistical_plan(
     question: str,
     entities: Dict[str, Any],
@@ -1745,40 +1762,44 @@ def _build_deterministic_statistical_plan(
         return None
 
     start_date, end_date = bounds
-    metrics: List[MetricSpec]
+    metrics: List[CohortSpec]
+    patient_cohorts = _patient_cohort_filters(entities)
 
     if len(semantic_scopes) >= 2:
         metrics = [
-            MetricSpec(metric=metric, originScope=semantic_scopes[0]),
-            MetricSpec(metric=metric, originScope=semantic_scopes[1]),
+            CohortSpec(metric=metric, originScope=semantic_scopes[0]),
+            CohortSpec(metric=metric, originScope=semantic_scopes[1]),
         ]
+    elif patient_cohorts is not None:
+        scope = semantic_scopes[0] if semantic_scopes else None
+        metrics = [CohortSpec(metric=metric, originScope=scope, filters=cohort) for cohort in patient_cohorts]
     elif mentions_provider_group and len(provider_group_ids) >= 2:
         cohort_a = provider_group_ids[0]
         cohort_b = provider_group_ids[1]
         metrics = [
-            MetricSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_a])),
-            MetricSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_b])),
+            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_a])),
+            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_b])),
         ]
     elif mentions_provider and len(provider_ids) >= 2:
         cohort_a = provider_ids[0]
         cohort_b = provider_ids[1]
         metrics = [
-            MetricSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_a])),
-            MetricSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_b])),
+            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_a])),
+            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_b])),
         ]
     elif len(provider_group_ids) >= 2:
         cohort_a = provider_group_ids[0]
         cohort_b = provider_group_ids[1]
         metrics = [
-            MetricSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_a])),
-            MetricSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_b])),
+            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_a])),
+            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_b])),
         ]
     elif len(provider_ids) >= 2:
         cohort_a = provider_ids[0]
         cohort_b = provider_ids[1]
         metrics = [
-            MetricSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_a])),
-            MetricSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_b])),
+            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_a])),
+            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_b])),
         ]
     else:
         return None
@@ -1800,19 +1821,23 @@ def _build_deterministic_statistical_plan(
     )
 
 
-def _cohort(metric: Optional[MetricSpec]) -> Optional[Dict[str, Any]]:
-    """The data a test entry is drawn from, as the resolver reads it: its data
-    origin, else its scope. A label names nothing."""
+def _cohort(metric: Optional[CohortSpec]) -> Optional[Dict[str, Any]]:
+    """The data a test entry is drawn from: its data origin, else its scope, as
+    the resolver reads it, and the patients its filters keep. A label names
+    nothing."""
     if metric is None:
         return None
     if metric.data_origin is not None:
-        return {"origin": metric.data_origin.model_dump(exclude_none=True)}
-    if metric.origin_scope is not None:
-        return {"scope": metric.origin_scope.model_dump(exclude={"label"}, exclude_none=True)}
-    return None
+        source: Dict[str, Any] = {"origin": metric.data_origin.model_dump(exclude_none=True)}
+    elif metric.origin_scope is not None:
+        source = {"scope": metric.origin_scope.model_dump(exclude={"label"}, exclude_none=True)}
+    else:
+        source = {}
+    filters = metric.filters.model_dump(exclude_none=True) if metric.filters is not None else None
+    return {**source, "filters": filters} if source or filters is not None else None
 
 
-def _has_distinct_metric_cohorts(metric_a: Optional[MetricSpec], metric_b: Optional[MetricSpec]) -> bool:
+def _has_distinct_metric_cohorts(metric_a: Optional[CohortSpec], metric_b: Optional[CohortSpec]) -> bool:
     cohort_a, cohort_b = _cohort(metric_a), _cohort(metric_b)
     return cohort_a is not None and cohort_b is not None and cohort_a != cohort_b
 

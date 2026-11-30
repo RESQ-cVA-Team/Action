@@ -1,6 +1,6 @@
 import unittest
 
-from src.domain.langchain.schema import AnalysisPlan, AndFilter, DataOriginSpec, DateFilter, MetricSpec, StatisticalTestSpec
+from src.domain.langchain.schema import AnalysisPlan, AndFilter, CohortSpec, DataOriginSpec, DateFilter, StatisticalTestSpec
 
 from tests.prompt_contract_harness import load_scenarios, run_orchestrator
 
@@ -11,8 +11,8 @@ def _make_mw_plan() -> AnalysisPlan:
             StatisticalTestSpec(
                 test_type="MANN_WHITNEY_U_TEST",
                 metrics=[
-                    MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerGroupId=[289])),
-                    MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerGroupId=[252])),
+                    CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerGroupId=[289])),
+                    CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerGroupId=[252])),
                 ],
                 filters=AndFilter(
                     and_=[

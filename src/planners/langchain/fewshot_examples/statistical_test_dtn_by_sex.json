@@ -22,12 +22,20 @@
           {
             "metric": "DTN",
             "data_origin": null,
-            "origin_scope": null
+            "origin_scope": null,
+            "filters": {
+              "type": "SexFilter",
+              "value": "MALE"
+            }
           },
           {
             "metric": "DTN",
             "data_origin": null,
-            "origin_scope": null
+            "origin_scope": null,
+            "filters": {
+              "type": "SexFilter",
+              "value": "FEMALE"
+            }
           }
         ],
         "group_by": null,
