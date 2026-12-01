@@ -51,6 +51,24 @@ def test_a_chart_type_named_asks_for_a_chart() -> None:
     assert outcome.answer == "chart"
 
 
+def test_a_metric_of_several_options_named_without_one_asks_for_a_chart() -> None:
+    # One number per option, which values cannot give.
+    reply = {"decision": "proceed", "reason": "all_required_fields_present", "answer_form": "number"}
+    for question, metric, language, answer in [
+        ("How many patients by ARRIVAL_MODE?", "ARRIVAL_MODE", "en", "chart"),
+        ("How many patients per stroke type?", "STROKE_TYPE", "en", "chart"),
+        ("Πόσοι ασθενείς ανά ARRIVAL_MODE;", "ARRIVAL_MODE", "el", "chart"),
+        ("How many patients arrived by ambulance?", "ARRIVAL_MODE", "en", "number"),
+        ("How many ischemic strokes did we have in 2025?", "STROKE_TYPE", "en", "number"),
+        ("How many patients received THROMBOLYSIS?", "THROMBOLYSIS", "en", "number"),
+        # An option the words name but the names miss is not the whole metric.
+        ("Kolik pacientů přijelo sanitkou?", "ARRIVAL_MODE", "cs", "number"),
+    ]:
+        with patch("src.planners.langchain.request_orchestrator._invoke_chain", return_value=reply):
+            outcome = _decision_stage(question=question, entities={"metric": metric}, language=language)
+        assert outcome.answer == answer, question
+
+
 def test_examples_show_the_answer_form_asked() -> None:
     for example in get_few_shot_examples():
         assert f"ANSWER:\n{example['answer']}\n" in example["user"], example["name"]

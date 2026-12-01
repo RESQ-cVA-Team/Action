@@ -34,6 +34,7 @@ from src.domain.langchain.schema import (
 )
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm
+from src.planners.langchain.metric_data_types import metric_options
 from src.planners.langchain.option_names import NEWEST_INSTRUCTION, names_in_question, user_words
 from src.planners.langchain.pipeline import (
     _PLANNER_REQUEST_TIMEOUT_SECONDS,
@@ -1890,21 +1891,31 @@ def _decision_stage(
     conversation_history: Optional[List[str]] = None,
     pending_clarification: Optional[Dict[str, Any]] = None,
 ) -> VisualizationRequestOutcome:
-    return _settle(_ask_decision_model(question, entities, language, conversation_history), question, entities, pending_clarification)
+    return _settle(_ask_decision_model(question, entities, language, conversation_history), question, entities, language, pending_clarification)
 
 
 def _settle(
     asked: VisualizationRequestOutcome,
     question: str,
     entities: Dict[str, Any],
+    language: Optional[str],
     pending_clarification: Optional[Dict[str, Any]],
 ) -> VisualizationRequestOutcome:
     """The decision model's judgement through the safeguards, which read the user's own words."""
-    outcome = _apply_decision_safeguards(asked, user_words(question), entities, pending_clarification)
+    words = user_words(question)
+    outcome = _apply_decision_safeguards(asked, words, entities, pending_clarification)
     outcome.edits_previous_plan = asked.edits_previous_plan
-    # A chart type named asks for a chart, which a number cannot be.
-    outcome.answer = "chart" if asked.answer == "number" and _entity_present(entities, "chart_type") else asked.answer
+    outcome.answer = "chart" if asked.answer == "number" and _asks_for_more_than_a_number(words, entities, language) else asked.answer
     return outcome
+
+
+def _asks_for_more_than_a_number(words: str, entities: Dict[str, Any], language: Optional[str]) -> bool:
+    """A chart type named asks for a chart. So does naming a metric of several
+    options but none of its options: that is one number per option."""
+    if _entity_present(entities, "chart_type"):
+        return True
+    metrics, options = names_in_question(words, language)
+    return any(code not in options for code in metric_options(words, {"metric": metrics}))
 
 
 def _ask_decision_model(
@@ -2236,7 +2247,7 @@ def _triage(
         )
     asked = _ask_decision_model(question, normalized_entities, language, conversation_history)
     reading = edit_entities if asked.edits_previous_plan else normalized_entities
-    outcome = _validation_outcome(question, reading, language) or _settle(asked, question, reading, pending_clarification)
+    outcome = _validation_outcome(question, reading, language) or _settle(asked, question, reading, language, pending_clarification)
     outcome.edits_previous_plan = asked.edits_previous_plan
     return outcome
 
