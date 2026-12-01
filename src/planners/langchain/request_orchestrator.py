@@ -44,6 +44,7 @@ from src.planners.langchain.pipeline import (
     generate_analysis_plan,
 )
 from src.planners.langchain.prompt_loader import load_prompt_text
+from src.planners.langchain.written_dates import written_dates
 from src.shared import ssot_loader
 from src.util import env as env_util
 from src.util.llm_usage import record_llm_call
@@ -441,32 +442,6 @@ def _entity_present(entities: Dict[str, Any], key: str) -> bool:
 
 
 _RANGE_ENTITY_FIELDS = {"age", "nihss", "date"}
-_PERIOD_REFERENCE_PATTERNS = (
-    re.compile(r"^\d{4}$"),
-    re.compile(r"^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$"),
-    re.compile(r"^q[1-4]\s*\d{4}$", re.IGNORECASE),
-    re.compile(r"^\d{4}\s*q[1-4]$", re.IGNORECASE),
-    re.compile(r"^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}$", re.IGNORECASE),
-)
-
-
-# Anything in a question written like a date, valid or not: ISO-like dates
-# first, so a malformed one is not read as its year alone.
-_DATE_LIKE_TOKEN = re.compile(
-    r"\b\d{4}-\d{1,2}(?:-\d{1,2})?\b"
-    r"|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b"
-    r"|\bq[1-4]\s*\d{4}\b|\b\d{4}\s*q[1-4]\b"
-    r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}\b"
-    r"|\b(?:19|20)\d{2}\b",
-    re.IGNORECASE,
-)
-
-
-def _looks_like_period_reference(value: str) -> bool:
-    token = (value or "").strip()
-    return bool(token) and any(pattern.match(token) for pattern in _PERIOD_REFERENCE_PATTERNS)
-
-
 def _drop_falsely_missing_fields(missing_fields: List[str], entities: Dict[str, Any]) -> List[str]:
     """Cross-check the decision stage's own missing_fields claim against the
     same ENTITIES_JSON it was given. Observed intermittently: the LLM claims
@@ -2100,14 +2075,14 @@ def _apply_decision_safeguards(
             missing_fields=[],
         )
 
-    # Deterministic safeguard: a quarter, month or year reference ("Q1 2023",
-    # "March 2025", "2024") is a valid period, not a malformed date. Read from
-    # the question, since the date entities can miss the year or hold other words.
-    # A question with a metric and no date at all has no date to be invalid.
+    # Deterministic safeguard: a date rejected as invalid is kept only when the
+    # question writes one the calendar does not have. A quarter, month or year
+    # ("Q1 2023", "March 2025", "2024"), "1.1.2023" or "2023-1-5" is valid; read
+    # from the question, since the date entities can miss the year or hold other
+    # words. A question with a metric and no date at all has no date to be invalid.
     if outcome.decision == "reject" and "invalid_date_format" in outcome.reason.strip().lower().replace(" ", "_"):
-        date_tokens = _DATE_LIKE_TOKEN.findall(question or "")
-        no_date = not date_tokens and _entity_present(entities, "metric")
-        if no_date or (date_tokens and all(_looks_like_period_reference(token) for token in date_tokens)):
+        dates = written_dates(question)
+        if all(dates) and (dates or _entity_present(entities, "metric")):
             return VisualizationRequestOutcome(
                 decision="proceed",
                 reason="all_required_fields_present",
