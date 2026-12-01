@@ -2137,11 +2137,11 @@ def _apply_decision_safeguards(
             # came from the wrong reject/out_of_scope judgment being overridden
             # here -- reusing it verbatim would still show the user a false
             # claim even though the decision itself is now correct.
-            readable_fields = " and ".join(field.replace("_", " ") for field in still_missing)
+            # The question is the action's, in the user's language.
             outcome = VisualizationRequestOutcome(
                 decision="clarify",
                 reason="missing_required_fields",
-                message=f"Please specify the {readable_fields} you'd like to use.",
+                message=None,
                 clarification_type=still_missing[0],
                 clarification_options=[],
                 missing_fields=still_missing,
