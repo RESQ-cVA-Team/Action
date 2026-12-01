@@ -23,6 +23,7 @@ from src.planners.langchain.llm_errors import is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm, get_llm_provider
 from src.planners.langchain.metric_data_types import metric_data_types_json, metric_options_json
 from src.planners.langchain.prompt_loader import load_prompt_text
+from src.shared.ssot_loader import get_metric_data_type
 from src.util import env
 from src.util.llm_usage import record_llm_call
 from src.util.logging_utils import log_context
@@ -35,6 +36,8 @@ _FEWSHOT_TOKEN_WEIGHT = 1.0
 _FEWSHOT_ENTITY_KEY_WEIGHT = 6.0
 _FEWSHOT_ENTITY_VALUE_WEIGHT = 10.0
 _FEWSHOT_INTENT_WEIGHT = 8.0
+# An example of the same kind of metric (Enum or Numeric) shows how that kind is planned.
+_FEWSHOT_DATA_TYPE_WEIGHT = 10.0
 
 # Shared with request_orchestrator.py's _has_statistical_test_signal() so both
 # places that heuristically detect "does this question want a stat test"
@@ -343,7 +346,12 @@ class MatchScoreBreakdown(TypedDict):
     entity_key_overlap: float
     entity_value_overlap: float
     intent_overlap: float
+    data_type_overlap: float
     total: float
+
+
+def _metric_data_types(entities: Dict[str, Any]) -> set[str]:
+    return {data_type for metric in _entity_values((entities or {}).get("metric")) if (data_type := get_metric_data_type(metric))}
 
 
 def _match_score(question: str, entities: Dict[str, Any], example: FewShotExample) -> MatchScoreBreakdown:
@@ -369,12 +377,15 @@ def _match_score(question: str, entities: Dict[str, Any], example: FewShotExampl
     example_intent = _intent_features(ex_text)
     intent_score = float(len(query_intent & example_intent)) * _FEWSHOT_INTENT_WEIGHT
 
+    data_type_score = float(len(_metric_data_types(entities) & _metric_data_types(example["entities"]))) * _FEWSHOT_DATA_TYPE_WEIGHT
+
     return {
         "token_overlap": token_overlap_score,
         "entity_key_overlap": entity_key_score,
         "entity_value_overlap": entity_value_score,
         "intent_overlap": intent_score,
-        "total": token_overlap_score + entity_key_score + entity_value_score + intent_score,
+        "data_type_overlap": data_type_score,
+        "total": token_overlap_score + entity_key_score + entity_value_score + intent_score + data_type_score,
     }
 
 
