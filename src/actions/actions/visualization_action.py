@@ -15,7 +15,6 @@ from src.actions.helpers.visualization import (
     question_with_resolved_metrics,
     format_execution_summary,
     is_plan_only_request,
-    names_metric_and_chart_type,
     pretty_print_graphql_query,
     resolve_override_language,
     serialize_plan_for_frontend,
@@ -51,7 +50,6 @@ _ECHO_INTERNAL_ERRORS = env_util.env_flag("ACTIONS_ECHO_INTERNAL_ERRORS", defaul
 _SHOW_EXECUTION_SUMMARY = env_util.env_flag("ACTIONS_SHOW_EXECUTION_SUMMARY", default=True)
 _DEFER_CALLBACK_HANDOFF = env_util.env_flag("LONG_ACTION_DEFER_CALLBACK_HANDOFF", default=False)
 _EMIT_QUERY_DEBUG = env_util.env_flag("ACTIONS_EMIT_QUERY_DEBUG", default=False)
-_VISUALIZATION_INTENT = "generate_visualization"
 _VISUALIZATION_PLAN_TYPE = "visualization_plan"
 # The intent payload of the button under a number answer.
 _SHOW_ANSWER_AS_CHART_PAYLOAD = "/show_answer_as_chart"
@@ -842,52 +840,6 @@ class ActionOneShotGenerateVisualization(LongAction):
                             SlotSet("awaiting_visualization_clarification", False),
                             FollowupAction("action_guided_generate_visualization"),
                         ],
-                        proceed=False,
-                    )
-
-                latest_any = ctx.tracker_snapshot.get("latest_message")
-                latest_msg = cast(Dict[str, Any], latest_any) if isinstance(latest_any, dict) else {}
-                parse_data_any = latest_msg.get("parse_data")
-                parse_data = cast(Dict[str, Any], parse_data_any) if isinstance(parse_data_any, dict) else {}
-                intent_any = parse_data.get("intent")
-                intent_obj = cast(Dict[str, Any], intent_any) if isinstance(intent_any, dict) else {}
-                intent_name_any = intent_obj.get("name")
-
-                if not isinstance(intent_name_any, str) or not intent_name_any.strip():
-                    metadata_any = latest_msg.get("metadata")
-                    metadata = cast(Dict[str, Any], metadata_any) if isinstance(metadata_any, dict) else {}
-                    metadata_intent_any = metadata.get("intentName")
-                    if isinstance(metadata_intent_any, str) and metadata_intent_any.strip():
-                        intent_name_any = metadata_intent_any
-
-                intent_name = intent_name_any.strip() if isinstance(intent_name_any, str) else ""
-                awaiting_clarification = bool(ctx.slots.get("awaiting_visualization_clarification"))
-
-                if awaiting_clarification:
-                    if intent_name == _VISUALIZATION_INTENT:
-                        return PreworkResult(
-                            events=[SlotSet("awaiting_visualization_clarification", False)],
-                            proceed=True,
-                        )
-
-                    return PreworkResult(
-                        events=[FollowupAction("action_clarify_visualization_request")],
-                        proceed=False,
-                    )
-
-                # Defensive fallback: if routing reaches this action for an unrelated
-                # intent, always send a user-facing response instead of returning
-                # nothing and leaving the conversation hanging.
-                if intent_name and intent_name != _VISUALIZATION_INTENT and not names_metric_and_chart_type(latest_msg) and not _is_guided_visualization_request(ctx.slots):
-                    language = resolve_language(metadata=ctx.metadata, slots=ctx.slots)
-                    ctx.say(
-                        text=translate(
-                            "action.visualization.non_visualization_intent",
-                            language=language,
-                        )
-                    )
-                    return PreworkResult(
-                        events=[SlotSet("awaiting_visualization_clarification", False)],
                         proceed=False,
                     )
 
