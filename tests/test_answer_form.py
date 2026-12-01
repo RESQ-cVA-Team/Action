@@ -51,3 +51,10 @@ def test_examples_show_the_answer_form_asked() -> None:
     numbers = _select_few_shot_examples(question, entities, pipeline._MAX_FEW_SHOTS, answer="number")
     assert {ex["answer"] for ex in charts} == {"chart"}
     assert numbers[:-1] == charts and numbers[-1]["answer"] == "number"
+
+
+def test_the_examples_preview_selects_as_the_planner_does() -> None:
+    question, entities = "How many patients arrived by ambulance?", {"metric": "ARRIVAL_MODE"}
+    for answer in ("chart", "number"):
+        previewed = {item["name"] for item in pipeline.score_few_shot_examples(question, entities, answer) if item["selected"]}
+        assert previewed == {example["name"] for example in _select_few_shot_examples(question, entities, pipeline._MAX_FEW_SHOTS, answer)}, answer
