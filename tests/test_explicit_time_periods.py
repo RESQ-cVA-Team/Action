@@ -5,7 +5,8 @@ from unittest.mock import patch
 from src.domain.langchain.schema import AnalysisSemanticsSpec, ChartSpec, GroupByTime, MeasureSemanticsSpec, MetricSpec, TimeRange, TimeSemanticsSpec
 from src.executors.mapping.chart_builder import _derive_title
 from src.executors.planning.query_compiler import Dimension, _group_by_from_semantics, compile_chart_grouping
-from src.planners.langchain.request_orchestrator import _decision_stage, _looks_like_period_reference
+from src.planners.langchain.request_orchestrator import _decision_stage
+from src.planners.langchain.written_dates import written_dates
 
 PERIODS = [
     TimeRange(start_date="2023-01-01", end_date="2023-03-31"),
@@ -55,11 +56,14 @@ class ExplicitTimePeriodTests(unittest.TestCase):
 
 
 class PeriodReferenceRejectionGuardTests(unittest.TestCase):
-    def test_period_references_are_recognised(self) -> None:
-        for value in ["Q1 2023", "2025 Q3", "q4 2026", "March 2025", "Sept 2024", "2024", "2024-06", "2024-06-30"]:
-            self.assertTrue(_looks_like_period_reference(value), value)
-        for value in ["2024-13-01", "yesterday", "", "the first quarter"]:
-            self.assertFalse(_looks_like_period_reference(value), value)
+    def test_written_dates_are_read_against_the_calendar(self) -> None:
+        for text in ["Q1 2023", "2025 Q3", "q4 2026", "March 2025", "Sept 2024", "2024", "2024-06", "2024-06-30", "2023-1-5", "od 1.1.2023 do 31.12.2023", "από 01/01/2024 έως 31/12/2024", "12/31/2024", "1. ledna 2023", "29 February 2024", "February 29", "30 Μαΐου 2025"]:
+            self.assertTrue(written_dates(text) and all(written_dates(text)), text)
+        for text in ["2024-13-01", "2023-02-30", "DTN from February 30 to February 31", "DTN od 32. 13. 2023 do 40. 13. 2023", "29 February 2023", "31. dubna 2025"]:
+            self.assertFalse(all(written_dates(text)), text)
+        self.assertEqual(written_dates("yesterday"), [])
+        # A date is not read again as its year.
+        self.assertEqual(written_dates("2023-02-30"), [False])
 
     def test_quarter_references_are_never_rejected_as_invalid_dates(self) -> None:
         with patch(
@@ -107,6 +111,20 @@ class PeriodReferenceRejectionGuardTests(unittest.TestCase):
         ):
             outcome = _decision_stage(question="Show me a line graph of DTN from 2023-13-01 to 2023-13-40", entities={"metric": "DTN"}, language="en")
         self.assertEqual(outcome.decision, "reject")
+        for question in ("DTN from 2023-02-30 to 2023-04-31", "DTN from February 30 to February 31", "DTN od 32. 13. 2023 do 40. 13. 2023"):
+            with patch(
+                "src.planners.langchain.request_orchestrator._invoke_chain",
+                return_value={"decision": "reject", "reason": "invalid_date_format", "missing_fields": None, "message": "The date format is invalid."},
+            ):
+                self.assertEqual(_decision_stage(question=question, entities={"metric": "DTN"}, language="en").decision, "reject", question)
+
+    def test_czech_and_greek_dates_are_valid_periods(self) -> None:
+        for question, language in (("DTN od 1.1.2023 do 31.12.2023", "cs"), ("DTN από 01/01/2024 έως 31/12/2024", "el"), ("DTN from 2023-1-5 to 2023-3-1", "en")):
+            with patch(
+                "src.planners.langchain.request_orchestrator._invoke_chain",
+                return_value={"decision": "reject", "reason": "invalid_date_format", "missing_fields": None, "message": "The date format is invalid."},
+            ):
+                self.assertEqual(_decision_stage(question=question, entities={"metric": "DTN"}, language=language).decision, "proceed", question)
 
 
 if __name__ == "__main__":
