@@ -595,7 +595,11 @@ def _names(language: Optional[str]) -> List[tuple[re.Pattern[str], str, Dict[str
         if set(options) <= {"yes", "no"}:
             continue
         for key, entry in options.items():
-            for lang, names in cast(Dict[str, List[str]], entry["names"]).items():
+            names_by_language = cast(Dict[str, List[str]], entry["names"])
+            # An option generic in English ("other", "yes") is generic in every language.
+            if all(ssot_loader.normalize_metric_text_key(name) in _GENERIC_OPTION_NAMES for name in names_by_language.get("en") or []):
+                continue
+            for lang, names in names_by_language.items():
                 if lang not in languages:
                     continue
                 for name in names:
@@ -654,6 +658,29 @@ def _option_filters_on_previous_plan(question: str, entities: Dict[str, Any], co
     }
 
 
+# The metric a grouping value groups by, where its code differs.
+_GROUPING_METRIC = {"SEX_TYPE": "SEX", "NIHSS": "ADMISSION_NIHSS"}
+
+
+def _metrics_named(question: str, entities: Dict[str, Any], language: Optional[str]) -> tuple[List[str], Dict[str, List[str]]]:
+    """The metrics a request names by name, and by the options it names (with
+    their keys), that can be what it counts. A metric the request is grouped
+    by is a grouping ("CT imaging by age"). An option the NLU read as a sex or
+    stroke type filter is that filter on top of a previous plan about another
+    metric, or beside another metric or its options ("women who had CT
+    imaging"); named alone it is what is counted ("female patients"), and
+    two such filters alone leave the metric to the model."""
+    metrics, options = _names_in_question(question, language)
+    grouped = {_GROUPING_METRIC.get(value.upper(), value.upper()) for value in _extract_string_list(entities.get("group_by"))}
+    metrics = [code for code in metrics if code not in grouped]
+    on_previous_plan = _option_filters_on_previous_plan(question, entities, options)
+    options = {code: keys for code, keys in options.items() if code not in grouped and code not in on_previous_plan}
+    filters = {code for code in options if (key := _OPTION_FILTER_ENTITY.get(code)) and _entity_present(entities, key)}
+    if metrics or len(options) > len(filters):
+        return metrics, {code: keys for code, keys in options.items() if code not in filters}
+    return metrics, options if len(filters) < 2 else {}
+
+
 def _metric_from_option_words(question: str, entities: Dict[str, Any], language: Optional[str]) -> Dict[str, Any]:
     """A request with no metric entity that names one metric ("Show me a bar
     chart of stroke unit or intensive care", which NLU missed), or names
@@ -665,10 +692,10 @@ def _metric_from_option_words(question: str, entities: Dict[str, Any], language:
     without the previous plan."""
     if _entity_present(entities, "metric"):
         return entities
-    metrics, options = _names_in_question(question, language)
+    metrics, options = _metrics_named(question, entities, language)
     if metrics:
         return {**entities, "metric": metrics[0]} if len(metrics) == 1 else entities
-    if len(options) != 1 or _option_filters_on_previous_plan(question, entities, options):
+    if len(options) != 1:
         return entities
     (code,) = options
     filter_key = _OPTION_FILTER_ENTITY.get(code)
@@ -683,9 +710,8 @@ def _validate_option_words_name_one_metric(question: str, entities: Dict[str, An
     metric is meant."""
     if _entity_present(entities, "metric"):
         return None
-    metrics, named = _names_in_question(question, language)
-    filters = _option_filters_on_previous_plan(question, entities, named)
-    if metrics or len(named) - len(filters) < 2:
+    metrics, named = _metrics_named(question, entities, language)
+    if metrics or len(named) < 2:
         return None
     return VisualizationRequestOutcome(
         decision="clarify",

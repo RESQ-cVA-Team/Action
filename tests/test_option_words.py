@@ -68,5 +68,29 @@ class OptionWordsTests(unittest.TestCase):
         self.assertIsNone(_validate_option_words_name_one_metric(question, {"metric": "ARRIVAL_MODE"}, None))
 
 
+    def test_a_grouping_is_not_what_is_counted(self) -> None:
+        self.assertEqual(_metric_from_option_words("Show CT imaging by age", {"group_by": "AGE"}, None), {"group_by": "AGE", "metric": "IMAGING_TYPE"})
+        split = _metric_from_option_words("How many patients arrived by ambulance, split by sex?", {"group_by": "SEX_TYPE"}, None)
+        self.assertEqual(split, {"group_by": "SEX_TYPE", "metric": "ARRIVAL_MODE"})
+        self.assertEqual(_metric_from_option_words("Show age by sex", {"group_by": "SEX_TYPE"}, None), {"group_by": "SEX_TYPE", "metric": "AGE"})
+
+    def test_a_sex_or_stroke_type_beside_another_metric_is_a_filter(self) -> None:
+        for question, entities, metric in (
+            ("How many women had CT imaging in 2025?", {"sex": "FEMALE"}, "IMAGING_TYPE"),
+            ("How many female patients arrived by ambulance?", {"sex": "FEMALE"}, "ARRIVAL_MODE"),
+        ):
+            self.assertEqual(_metric_from_option_words(question, entities, None), {**entities, "metric": metric}, question)
+            self.assertIsNone(_validate_option_words_name_one_metric(question, entities, None), question)
+
+    def test_two_filters_alone_leave_the_metric_to_the_model(self) -> None:
+        question = "Make a line chart of percentage of ischemic strokes in female patients per quarter"
+        entities = {"chart_type": "LINE", "stroke_type": "ISCHEMIC", "sex": "FEMALE", "group_by": "QUARTER"}
+        self.assertEqual(_metric_from_option_words(question, entities, None), entities)
+        self.assertIsNone(_validate_option_words_name_one_metric(question, entities, None))
+
+    def test_an_option_generic_in_english_is_generic_in_every_language(self) -> None:
+        for question, language in (("Kolik pacientů přijelo z jiné nemocnice?", "cs"), ("Kolik pacientů: ne", "cs"), ("Πόσοι ασθενείς ήρθαν από άλλο νοσοκομείο;", "el")):
+            self.assertIsNone(_validate_option_words_name_one_metric(question, {}, language), question)
+
 if __name__ == "__main__":
     unittest.main()
