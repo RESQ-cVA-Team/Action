@@ -75,18 +75,10 @@ class SemanticIntentSchemaTests(unittest.TestCase):
                 }
             )
 
-    def test_rejects_percentile_measure_without_percentile(self) -> None:
-        with self.assertRaises(ValueError):
-            ChartSpec.model_validate(
-                {
-                    "chart_type": "LINE",
-                    "metrics": [{"metric": "DTN"}],
-                    "semantics": {
-                        "intent": "TREND",
-                        "measure": {"type": "PERCENTILE"},
-                    },
-                }
-            )
+    def test_rejects_a_measure_the_data_api_does_not_compute(self) -> None:
+        for measure in ("MAX", "MIN", "SUM", "PERCENTILE"):
+            with self.assertRaises(ValueError, msg=measure):
+                ChartSpec.model_validate({"chart_type": "LINE", "metrics": [{"metric": "DTN"}], "semantics": {"intent": "TREND", "measure": {"type": measure}}})
 
     def test_rejects_boolean_split_without_field(self) -> None:
         with self.assertRaises(ValueError):

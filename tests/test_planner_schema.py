@@ -12,7 +12,10 @@ def test_the_planner_sees_required_fields_and_allowed_values() -> None:
     assert 'NIHSSFilter { operator: EQ|GE|GT|LE|LT|NE; type: "NIHSSFilter"; value: number }' in lines
     assert "DataOriginSpec { provider_id?: [integer]; provider_group_id?: [integer] }" in lines
     assert any(line.startswith("MetricSpec {") and "categories?: [METRIC_OPTIONS key]" in line for line in lines)
-    assert any(line.startswith("SplitSpec { kind: AGE|BOOLEAN|CANONICAL|CUSTOM|NIHSS|SEX|STROKE_TYPE; field?: string") for line in lines)
+    assert any(line.startswith("SplitSpec { kind: AGE|BOOLEAN|CANONICAL|NIHSS|SEX|STROKE_TYPE; field?: string") for line in lines)
+    # Only what the executor runs is offered.
+    assert "MeasureSemanticsSpec { type: COUNT|DISTRIBUTION|MEAN|MEDIAN|RATE }" in lines
+    assert not any(line.startswith("StatisticalTestSpec {") and "group_by" in line for line in lines)
     assert any(line.startswith("ChartSpec { chart_type: ") and "filters?: Filter;" in line for line in lines)
 
 

@@ -544,15 +544,12 @@ AnalysisIntentType = [
     "RANK",
 ]
 
+# What the data API computes: case counts and shares, median, mean, distribution.
 MeasureType = [
     "DISTRIBUTION",
     "COUNT",
     "MEAN",
     "MEDIAN",
-    "PERCENTILE",
-    "SUM",
-    "MIN",
-    "MAX",
     "RATE",
 ]
 
@@ -563,7 +560,6 @@ SplitKindType = [
     "NIHSS",
     "BOOLEAN",
     "CANONICAL",
-    "CUSTOM",
 ]
 
 AxisRoleType = [
@@ -579,7 +575,6 @@ class MeasureSemanticsSpec(BaseModel):
     """Semantic description of what value should be computed for chart output."""
 
     type: str = _allowed(MeasureType)
-    percentile: Optional[float] = None
 
     @field_validator("type")
     def validate_type(cls, v: str) -> str:
@@ -587,18 +582,6 @@ class MeasureSemanticsSpec(BaseModel):
         if v_norm not in MeasureType:
             raise ValueError(f"{v} is not a valid measure type. Allowed: {MeasureType}")
         return v_norm
-
-    @model_validator(mode="after")
-    def validate_percentile(self) -> "MeasureSemanticsSpec":
-        if self.type == "PERCENTILE":
-            if self.percentile is None:
-                raise ValueError("measure.percentile is required when measure.type is PERCENTILE")
-            if not (0.0 < self.percentile <= 100.0):
-                raise ValueError("measure.percentile must be > 0 and <= 100")
-            return self
-        if self.percentile is not None:
-            raise ValueError("measure.percentile is only allowed when measure.type is PERCENTILE")
-        return self
 
 
 class TimeSemanticsSpec(BaseModel):
@@ -985,8 +968,14 @@ class StatisticalTestSpec(BaseModel):
 
     test_type: str = _allowed(StatisticalTestType)
     metrics: List[CohortSpec]
-    group_by: Optional[List[GroupBySpec]] = None
     filters: Optional[FilterNode] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_group_by(cls, data: Any) -> Any:
+        if isinstance(data, dict) and cast(Dict[str, Any], data).get("group_by"):
+            raise ValueError("Statistical tests do not support group_by. Define explicit cohorts via metric-level origins/filters.")
+        return data
 
     @field_validator("filters", mode="before")
     def normalize_filters(cls, v: Any) -> Any:
@@ -998,16 +987,6 @@ class StatisticalTestSpec(BaseModel):
         if v_norm not in StatisticalTestType:
             raise ValueError(f"{v} is not a valid StatisticalTestType. Allowed: {StatisticalTestType}")
         return v_norm
-
-    @model_validator(mode="after")
-    def validate_test_groupby(self) -> "StatisticalTestSpec":
-        """Statistical tests must use explicit metric cohorts, not chart-like grouping semantics."""
-        gb = self.group_by or []
-        if not gb:
-            return self
-
-        raise ValueError("Statistical tests do not support group_by. Define explicit cohorts via metric-level origins/filters.")
-        return self
 
 
 _VALUE_MEASURES = {"Enum": ("COUNT", "RATE"), "Numeric": ("MEDIAN", "MEAN", "COUNT")}

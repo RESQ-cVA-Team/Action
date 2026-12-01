@@ -144,20 +144,10 @@ def test_compile_chart_grouping_day_grain_falls_back_to_default_bounds() -> None
     assert len(compiled.batches[0].batched_time_periods) > 0
 
 
-def test_compile_chart_grouping_rejects_unsupported_custom_split() -> None:
-    chart = S.ChartSpec(
-        chart_type="LINE",
-        metrics=[S.MetricSpec(metric="DTN")],
-        semantics=S.AnalysisSemanticsSpec(
-            intent="COMPARISON",
-            measure=S.MeasureSemanticsSpec(type="MEDIAN"),
-            splits=[S.SplitSpec(kind="CUSTOM")],
-        ),
-    )
-
+def test_a_split_kind_the_compiler_cannot_run_is_not_offered() -> None:
     try:
-        compile_chart_grouping(chart)
-        assert False, "Expected ValueError for unsupported CUSTOM split"
+        S.SplitSpec(kind="CUSTOM")
+        assert False, "Expected the schema to refuse a CUSTOM split"
     except ValueError as exc:
         assert "CUSTOM" in str(exc)
 
