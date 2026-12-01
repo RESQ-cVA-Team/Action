@@ -60,11 +60,7 @@ def _coerce_float(value: object) -> float:
 
 
 def _flatten_y_values(series: List[ChartSeries]) -> List[float]:
-    values: List[float] = []
-    for s in series:
-        for p in s.data:
-            values.append(_coerce_float(p.y))
-    return values
+    return [_coerce_float(p.y) for s in series for p in s.data if p.y is not None]
 
 
 def _quantile(sorted_values: List[float], q: float) -> float:
@@ -91,15 +87,16 @@ def _trim_zero_edge_points(points: List[ChartPoint]) -> List[ChartPoint]:
     start_index = 0
     end_index = len(points) - 1
 
+    # A point without a value (no cases) is an empty edge like a zero.
     while start_index <= end_index:
-        y_value = _coerce_float(points[start_index].y)
-        if y_value != 0.0:
+        y_value = points[start_index].y
+        if y_value is not None and _coerce_float(y_value) != 0.0:
             break
         start_index += 1
 
     while end_index >= start_index:
-        y_value = _coerce_float(points[end_index].y)
-        if y_value != 0.0:
+        y_value = points[end_index].y
+        if y_value is not None and _coerce_float(y_value) != 0.0:
             break
         end_index -= 1
 
@@ -672,15 +669,18 @@ def build_chart_dto(
         totals: dict[str, float] = {}
         for s in series_to_render:
             for p in s.data:
+                if p.y is None:
+                    continue
                 key = str(p.x)
-                y = _coerce_float(p.y)
-                totals[key] = totals.get(key, 0.0) + y
+                totals[key] = totals.get(key, 0.0) + _coerce_float(p.y)
         slices = [PieSlice(label=label, value=value) for label, value in totals.items()]
         return PieChart(metadata=metadata, data=slices)
     if chart_type_upper == ChartType.WATERFALL.value:
         steps: List[WaterfallStep] = []
         source = series_to_render[0].data if series_to_render else []
         for p in source:
+            if p.y is None:
+                continue
             y = _coerce_float(p.y)
             steps.append(WaterfallStep(label=str(p.x), value=y, is_positive=y >= 0))
         return WaterfallChart(metadata=metadata, data=steps)
@@ -694,7 +694,7 @@ def build_chart_dto(
             if inferred_width is None:
                 inferred_width = _histogram_bin_width_from_points(source)
 
-            if len(source) == 1:
+            if len(source) == 1 and source[0].y is not None:
                 point = source[0]
                 range_start, range_end = build_distribution_bin_ranges([point.x])[0]
                 if inferred_width > 0.0:
@@ -709,8 +709,8 @@ def build_chart_dto(
             else:
                 ranges = build_distribution_bin_ranges([point.x for point in source])
                 for point, (start, end) in zip(source, ranges):
-                    freq = _coerce_float(point.y)
-                    bins.append(HistogramBin(range_start=start, range_end=end, frequency=freq))
+                    if point.y is not None:
+                        bins.append(HistogramBin(range_start=start, range_end=end, frequency=_coerce_float(point.y)))
         return Histogram(
             metadata=metadata,
             data=bins,
