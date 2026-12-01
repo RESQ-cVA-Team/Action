@@ -1,7 +1,8 @@
 import json
 import re
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
+from src.planners.langchain.option_names import names_in_question
 from src.shared.ssot_loader import get_enum_options, get_metric_data_type
 
 _CODE = re.compile(r"\b[A-Z][A-Z0-9_]*\b")
@@ -34,3 +35,13 @@ def metric_options(question: str, entities: Dict[str, Any]) -> Dict[str, Dict[st
 
 def metric_options_json(question: str, entities: Dict[str, Any]) -> str:
     return json.dumps(metric_options(question, entities))
+
+
+def options_named(question: str, entities: Dict[str, Any], language: Optional[str]) -> Dict[str, List[str]]:
+    """The options the user's own words name, by their SSOT names and synonyms, for each metric metric_options lists."""
+    listed = metric_options(question, entities)
+    return {code: keys for code, keys in names_in_question(question, language)[1].items() if code in listed}
+
+
+def options_named_json(question: str, entities: Dict[str, Any], language: Optional[str]) -> str:
+    return json.dumps(options_named(question, entities, language))

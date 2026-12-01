@@ -21,7 +21,7 @@ from src.domain.langchain.schema import AnalysisPlan, AnswerForm
 from src.planners.langchain.examples import FewShotExample, get_few_shot_examples
 from src.planners.langchain.llm_errors import is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm, get_llm_provider
-from src.planners.langchain.metric_data_types import metric_data_types_json, metric_options_json
+from src.planners.langchain.metric_data_types import metric_data_types_json, metric_options_json, options_named, options_named_json
 from src.planners.langchain.prompt_loader import load_prompt_text
 from src.shared.ssot_loader import get_metric_data_type
 from src.util import env
@@ -141,6 +141,19 @@ def _coerce_analysis_plan(response: Any) -> AnalysisPlan:
     if not isinstance(parsed, dict):
         raise ValueError("Model output JSON must be an object")
     return AnalysisPlan.model_validate(parsed)
+
+
+def _assert_categories_are_the_options_named(plan: AnalysisPlan, named: Dict[str, List[str]]) -> None:
+    """A metric whose options the user's words name counts those options: the
+    categories its entries give, together, are the ones OPTIONS_NAMED lists.
+    A metric charted as a whole (no categories) is left to the plan."""
+    counted: Dict[str, set[str]] = {}
+    for entry in [m for chart in plan.charts or [] for m in chart.metrics] + list(plan.values or []):
+        counted.setdefault(str(entry.metric).upper(), set()).update(entry.categories or [])
+    for metric, keys in counted.items():
+        expected = set(named.get(metric, []))
+        if keys and expected and keys != expected:
+            raise ValueError(f"{metric} categories are {sorted(keys)}, but the user's words name the options {sorted(expected)} (OPTIONS_NAMED): count exactly those.")
 
 
 def _assert_required_semantics(plan: AnalysisPlan) -> None:
@@ -454,7 +467,7 @@ plan_prompt: ChatPromptTemplate = ChatPromptTemplate.from_messages(  # type: ign
         ("system", "SCHEMA:\n{schema}"),
         ("system", "FEW_SHOT_EXAMPLES:\n{few_shots}"),
         ("system", "SUPPORTED_STAT_TESTS_JSON:\n{supported_stat_tests}"),
-        ("user", "USER_UTTERANCE:\n{question}\n\nANSWER:\n{answer}\n\nENTITIES_DETECTED(JSON):\n{entities}\n\nMETRIC_DATA_TYPES(JSON):\n{metric_data_types}\n\nMETRIC_OPTIONS(JSON):\n{metric_options}"),
+        ("user", "USER_UTTERANCE:\n{question}\n\nANSWER:\n{answer}\n\nENTITIES_DETECTED(JSON):\n{entities}\n\nMETRIC_DATA_TYPES(JSON):\n{metric_data_types}\n\nMETRIC_OPTIONS(JSON):\n{metric_options}\n\nOPTIONS_NAMED(JSON):\n{options_named}"),
         MessagesPlaceholder("correction", optional=True),
     ]
 )
@@ -591,6 +604,7 @@ def generate_analysis_plan(
             "entities": entities_json(entities),
             "metric_data_types": metric_data_types_json(question, entities),
             "metric_options": metric_options_json(question, entities),
+            "options_named": options_named_json(question, entities, language),
             "few_shots": few_shots_text,
             "language": language,
             "supported_stat_tests": json.dumps(_SUPPORTED_STAT_TESTS),
@@ -611,6 +625,7 @@ def generate_analysis_plan(
                 _assert_required_semantics(plan)
                 _assert_no_redundant_date_encoding(plan)
                 _assert_value_dates_are_stated(plan, question)
+                _assert_categories_are_the_options_named(plan, options_named(question, entities, language))
                 if plan.values or _is_plain_request(question, entities):
                     mismatch = _plain_plan_mismatch(entities, plan)
                     if mismatch:

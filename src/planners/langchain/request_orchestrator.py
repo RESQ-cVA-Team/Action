@@ -34,6 +34,7 @@ from src.domain.langchain.schema import (
 )
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm
+from src.planners.langchain.option_names import NEWEST_INSTRUCTION, names_in_question, user_words
 from src.planners.langchain.pipeline import (
     _PLANNER_REQUEST_TIMEOUT_SECONDS,
     _STAT_TEST_KEYWORDS,
@@ -570,77 +571,9 @@ def _extract_metric_code(entities: Dict[str, Any]) -> Optional[str]:
 # grouping). The orchestrator only ever sees chart requests, so drop them.
 _PAGINATION_ENTITY_KEYS = {"limit", "offset", "sort"}
 
-# Option names that do not say which metric is meant.
-_GENERIC_OPTION_NAMES = {"yes", "no", "other", "none", "unknown", "unknown or other", "not done", "not applicable", "not required", "not available"}
 # The filter entity that names an option of these metrics: counting that
 # option, it is not a filter, or its share would be 100 percent.
 _OPTION_FILTER_ENTITY = {"SEX": "sex", "STROKE_TYPE": "stroke_type"}
-# Separates the previous plan a follow-up is shown on from the message itself.
-NEWEST_INSTRUCTION = "User's newest instruction:"
-
-
-@lru_cache(maxsize=8)
-def _names(language: Optional[str]) -> List[tuple[re.Pattern[str], str, Dict[str, List[str]]]]:
-    """Every SSOT metric name, and every option name of a multi-option Enum
-    metric in English and the request's language, longest first: a pattern,
-    "metric" or "option", and the metrics (with option keys) it names. Other
-    languages' option names are left out: Czech "ambulance" is an outpatient
-    clinic."""
-    languages = {"en", (language or "en").lower()}
-    by_name: Dict[tuple[str, str], Dict[str, List[str]]] = {}
-    for text, entry in ssot_loader.get_metric_text_lookup().items():
-        by_name.setdefault((text, "metric"), {}).setdefault(str(entry["canonical"]).upper(), [])
-    for code, meta in ssot_loader.get_metric_metadata().items():
-        options = cast(Dict[str, Any], meta.get("enum_options") or {})
-        if set(options) <= {"yes", "no"}:
-            continue
-        for key, entry in options.items():
-            names_by_language = cast(Dict[str, List[str]], entry["names"])
-            # An option generic in English ("other", "yes") is generic in every language.
-            if all(ssot_loader.normalize_metric_text_key(name) in _GENERIC_OPTION_NAMES for name in names_by_language.get("en") or []):
-                continue
-            for lang, names in names_by_language.items():
-                if lang not in languages:
-                    continue
-                for name in names:
-                    text = ssot_loader.normalize_metric_text_key(name)
-                    if text in _GENERIC_OPTION_NAMES or not re.search(r"[^\W\d_]{2}", text):
-                        continue
-                    keys = by_name.setdefault((text, "option"), {}).setdefault(code, [])
-                    if key not in keys:
-                        keys.append(key)
-    ordered = sorted(by_name.items(), key=lambda item: (-len(item[0][0]), item[0][1]))
-    return [(re.compile(r"(?<!\w)" + re.escape(text) + r"s?(?!\w)"), kind, metrics) for (text, kind), metrics in ordered]
-
-
-def _user_words(question: str) -> str:
-    """The user's own words in a planner question: not the previous plan an
-    edit is shown with, nor what the assistant asked in a clarification."""
-    text = (question or "").split(NEWEST_INSTRUCTION)[-1]
-    return "\n".join(line for line in text.splitlines() if not line.startswith("The assistant asked:"))
-
-
-def _names_in_question(question: str, language: Optional[str]) -> tuple[List[str], Dict[str, List[str]]]:
-    """The metrics the user names by name, and those whose options the user
-    names ("CT", "female patients", "ischemic strokes") with the option keys.
-    A name inside a longer name that matched is not read again, so "stroke
-    unit or intensive care" is the metric, not its "stroke unit" option."""
-    words = ssot_loader.normalize_metric_text_key(_user_words(question))
-    taken: List[tuple[int, int]] = []
-    metrics: List[str] = []
-    options: Dict[str, List[str]] = {}
-    for pattern, kind, named in _names(language):
-        for match in pattern.finditer(words):
-            if any(match.start() < end and start < match.end() for start, end in taken):
-                continue
-            taken.append(match.span())
-            for code, keys in named.items():
-                if kind == "metric":
-                    metrics += [code] if code not in metrics else []
-                    continue
-                options.setdefault(code, [])
-                options[code] += [key for key in keys if key not in options[code]]
-    return metrics, options
 
 
 def _option_filters_on_previous_plan(question: str, entities: Dict[str, Any], codes: Iterable[str]) -> set[str]:
@@ -670,7 +603,7 @@ def _metrics_named(question: str, entities: Dict[str, Any], language: Optional[s
     metric, or beside another metric or its options ("women who had CT
     imaging"); named alone it is what is counted ("female patients"), and
     two such filters alone leave the metric to the model."""
-    metrics, options = _names_in_question(question, language)
+    metrics, options = names_in_question(question, language)
     grouped = {_GROUPING_METRIC.get(value.upper(), value.upper()) for value in _extract_string_list(entities.get("group_by"))}
     metrics = [code for code in metrics if code not in grouped]
     on_previous_plan = _option_filters_on_previous_plan(question, entities, options)
@@ -1212,7 +1145,7 @@ def _drop_unrequested_all_hospitals_scopes(plan: AnalysisPlan, question: str, en
     refused. It is kept when the request names all hospitals, or the previous
     plan an edit carries over has it; otherwise the entry takes the default
     scope."""
-    words = ssot_loader.normalize_metric_text_key(_user_words(question))
+    words = ssot_loader.normalize_metric_text_key(user_words(question))
     previous_plan = question.split(NEWEST_INSTRUCTION)[0] if NEWEST_INSTRUCTION in (question or "") else ""
     if (
         any(scope.scope_type == "all_accessible" for scope in _extract_semantic_scopes(entities))
@@ -1967,7 +1900,7 @@ def _settle(
     pending_clarification: Optional[Dict[str, Any]],
 ) -> VisualizationRequestOutcome:
     """The decision model's judgement through the safeguards, which read the user's own words."""
-    outcome = _apply_decision_safeguards(asked, _user_words(question), entities, pending_clarification)
+    outcome = _apply_decision_safeguards(asked, user_words(question), entities, pending_clarification)
     outcome.edits_previous_plan = asked.edits_previous_plan
     # A chart type named asks for a chart, which a number cannot be.
     outcome.answer = "chart" if asked.answer == "number" and _entity_present(entities, "chart_type") else asked.answer
@@ -2269,7 +2202,7 @@ def _validation_outcome(question: str, entities: Dict[str, Any], language: Optio
     """The first deterministic validator to reject or clarify the request, on
     the user's own words; the option-word check also reads the previous plan's
     metric."""
-    words = _user_words(question)
+    words = user_words(question)
     validators: tuple[Callable[[], Optional[VisualizationRequestOutcome]], ...] = (
         lambda: _validate_option_words_name_one_metric(question, entities, language),
         lambda: _validate_statistical_test_support(words),
