@@ -299,15 +299,18 @@ def _proceed_decided_for_latest_message(events: List[Dict[str, Any]]) -> Optiona
 
 
 def _user_turns(events: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], Optional[Dict[str, Any]]]]:
-    """Each user message with the decision sent for it, if any, oldest first."""
+    """Each user message with the decision sent for it, if any, oldest first.
+    The triage's decision is updated by any the one-shot sends after it (a
+    clarification from the planner, a failed plan), which keep its judgement
+    of whether the message edits the previous chart."""
     turns: List[Tuple[Dict[str, Any], Optional[Dict[str, Any]]]] = []
     for ev in events:
         if ev.get("event") == "user":
             turns.append((ev, None))
-        elif ev.get("event") == "bot" and turns and turns[-1][1] is None:
+        elif ev.get("event") == "bot" and turns:
             payload = _extract_bot_custom_payload(ev)
             if payload and payload.get("type") == "visualization_query_decision":
-                turns[-1] = (turns[-1][0], payload)
+                turns[-1] = (turns[-1][0], {**(turns[-1][1] or {}), **payload})
     return turns
 
 
