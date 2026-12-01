@@ -29,9 +29,9 @@ from src.executors.planning.value_plan import value_trend_chart, with_value_peri
 from src.planners.langchain.chart_describer import describe_charts
 from src.planners.langchain.value_answer import answer_values
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE
+from src.planners.langchain.option_names import NEWEST_INSTRUCTION
 from src.planners.langchain.request_orchestrator import (
     _PLANNER_MAX_RETRIES,
-    NEWEST_INSTRUCTION,
     ORCHESTRATOR_FAILED,
     PLAN_UNRESOLVED,
     PLANNING_TIMED_OUT,
