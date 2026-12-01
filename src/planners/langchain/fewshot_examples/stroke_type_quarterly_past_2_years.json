@@ -19,8 +19,7 @@
         "semantics": {
           "intent": "DISTRIBUTION",
           "measure": {
-            "type": "RATE",
-            "percentile": null
+            "type": "RATE"
           },
           "splits": null,
           "time": {

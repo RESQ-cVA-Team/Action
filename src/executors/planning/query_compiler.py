@@ -132,8 +132,6 @@ def _group_by_from_semantics(chart: S.ChartSpec) -> Optional[List[GroupBySpec]]:
             groups.append(GroupByNIHSS(buckets=split.buckets))
             continue
 
-        if kind == "CUSTOM":
-            raise ValueError("Semantic split kind CUSTOM is not supported by retrieval compiler yet")
 
         raise ValueError(f"Unsupported semantic split kind: {kind}")
 

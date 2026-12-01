@@ -25,8 +25,7 @@
         "semantics": {
           "intent": "DISTRIBUTION",
           "measure": {
-            "type": "DISTRIBUTION",
-            "percentile": null
+            "type": "DISTRIBUTION"
           },
           "splits": [
             {
@@ -72,8 +71,7 @@
         "semantics": {
           "intent": "COMPARISON",
           "measure": {
-            "type": "MEDIAN",
-            "percentile": null
+            "type": "MEDIAN"
           },
           "splits": [
             {

@@ -26,8 +26,7 @@
         "semantics": {
           "intent": "TREND",
           "measure": {
-            "type": "MEDIAN",
-            "percentile": null
+            "type": "MEDIAN"
           },
           "splits": null,
           "time": {

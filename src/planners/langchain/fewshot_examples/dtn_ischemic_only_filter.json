@@ -19,8 +19,7 @@
         "semantics": {
           "intent": "DISTRIBUTION",
           "measure": {
-            "type": "DISTRIBUTION",
-            "percentile": null
+            "type": "DISTRIBUTION"
           },
           "splits": null,
           "time": null,
