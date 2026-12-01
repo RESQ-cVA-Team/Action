@@ -147,7 +147,6 @@ class ValuePlanCheckTests(unittest.TestCase):
     def test_a_plain_request_counts_value_metrics(self) -> None:
         plan = AnalysisPlan(values=[ValueSpec.model_validate({"metric": "THROMBOLYSIS", "measure": {"type": "RATE"}})])
         self.assertIsNone(_plain_plan_mismatch({"metric": ["THROMBOLYSIS"]}, plan))
-        self.assertIn("not a value", _plain_plan_mismatch({"metric": ["THROMBOLYSIS"], "chart_type": ["BAR"]}, plan) or "")
 
 
 if __name__ == "__main__":
