@@ -193,7 +193,7 @@ def _build_metric_clarification_prompt(
     if len(canonical_options) < 2:
         if isinstance(fallback_message, str) and fallback_message.strip():
             return fallback_message.strip(), []
-        return translate("action.visualization.clarify_default", language=language), []
+        return translate("action.visualization.metric_clarify", language=language), []
 
     display_names = [ssot_loader.get_metric_display_name(metric_code) for metric_code in canonical_options]
     if any(not isinstance(display_name, str) or not display_name.strip() for display_name in display_names):
