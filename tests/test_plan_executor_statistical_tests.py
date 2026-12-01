@@ -418,7 +418,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
             )
 
     @staticmethod
-    def _scope_result(provider_id, label, scope_label, series):
+    def _scope_result(provider_id, label, scope_label, series, failure=None):
         return plan_executor.RequestExecutionResult(
             spec=plan_executor.RequestSpec(
                 req=GraphQLQueryRequest(
@@ -433,6 +433,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 scope_label=scope_label,
             ),
             series=series,
+            failure=failure,
         )
 
     def test_execute_plan_async_drops_empty_scope_and_renders_the_rest(self) -> None:
@@ -458,6 +459,19 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         response = self._run_with_scope_results([man, other])
 
         self.assertEqual([series.name for series in response.charts[0].series], ["man"])
+        self.assertFalse(any("No data returned" in warning for warning in response.warnings), response.warnings)
+
+    def test_a_request_that_failed_is_named_not_dropped_in_silence(self) -> None:
+        # A split category that timed out, beside one with data, under the same scope.
+        man = self._scope_result(1, "man", "My Hospital", [ChartSeries(name="man", data=[ChartPoint(x="value", y=68.0)])])
+        woman = self._scope_result(1, "woman", "My Hospital", [], failure="timeout")
+        response = self._run_with_scope_results([man, woman])
+        self.assertEqual([series.name for series in response.charts[0].series], ["man"])
+        self.assertIn("Could not load My Hospital - woman: it is missing from the chart.", response.warnings)
+        # A whole scope that failed is not called empty.
+        other = self._scope_result(2, "B", "Scope B", [], failure="service_unavailable")
+        response = self._run_with_scope_results([man, other])
+        self.assertIn("Could not load Scope B - B: it is missing from the chart.", response.warnings)
         self.assertFalse(any("No data returned" in warning for warning in response.warnings), response.warnings)
 
     def test_execute_plan_async_fails_when_every_scope_returns_no_data(self) -> None:
