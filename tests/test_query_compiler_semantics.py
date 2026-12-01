@@ -120,8 +120,9 @@ def test_compile_chart_grouping_year_grain_with_explicit_range() -> None:
     compiled = compile_chart_grouping(chart)
     assert len(compiled.batches) == 1
     periods = compiled.batches[0].batched_time_periods
-    assert [p.start_date for p in periods] == ["2022-01-01", "2023-01-01", "2024-01-01", "2025-01-01"]
-    assert [p.end_date for p in periods] == ["2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31"]
+    # The first and last years end at the range's bounds.
+    assert [p.start_date for p in periods] == ["2022-06-15", "2023-01-01", "2024-01-01", "2025-01-01"]
+    assert [p.end_date for p in periods] == ["2022-12-31", "2023-12-31", "2024-12-31", "2025-01-10"]
 
 
 def test_compile_chart_grouping_day_grain_falls_back_to_default_bounds() -> None:

@@ -26,7 +26,7 @@ from src.actions.long_action.long_action_context import LongActionContext
 from src.domain.langchain import schema as lang_schema
 from src.executors import execute_plan_async
 from src.executors.orchestration.plan_executor import VisualizationExecutionError
-from src.executors.planning.value_plan import value_trend_chart
+from src.executors.planning.value_plan import value_trend_chart, with_value_periods
 from src.planners.langchain.chart_describer import describe_charts
 from src.planners.langchain.value_answer import answer_values
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE
@@ -441,6 +441,7 @@ def _hand_over_plan(ctx: LongActionContext, trace_id: str, plan: lang_schema.Ana
     """Hands the plan to the work phase, which fetches the data. A plan-only
     request gets the plan in this reply and ends here: nothing is fetched
     upstream and no callback follows."""
+    plan = with_value_periods(plan)
     if is_plan_only_request(ctx.metadata):
         ctx.say(json_message={"type": "visualization_plan", "trace_id": trace_id, "plan": serialize_plan_for_frontend(plan)})
         ctx.say(json_message={"type": "visualization_plan_only", "trace_id": trace_id})
@@ -1149,6 +1150,7 @@ class ActionOneShotGenerateVisualization(LongAction):
                     plan_obj = outcome.plan if isinstance(outcome.plan, lang_schema.AnalysisPlan) else None
                     if plan_obj is None:
                         raise RuntimeError("Orchestrator returned proceed without an analysis plan")
+                    plan_obj = with_value_periods(plan_obj)
 
                 if plan_obj is not None:
                     empty_plan_message = _build_empty_plan_clarification(plan_obj, language)
