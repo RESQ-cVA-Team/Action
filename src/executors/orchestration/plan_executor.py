@@ -992,6 +992,8 @@ class RequestExecutionResult:
     spec: RequestSpec
     series: List[ChartSeries]
     metrics_payload: Optional[dict[str, Metric]] = None
+    # Why the request failed (timeout, service_unavailable, upstream_error), if it did.
+    failure: Optional[str] = None
 
 
 def _emit_progress(context: ExecutionContext, completed: int, total: int, prefix: str = "Fetching data") -> None:
@@ -1001,6 +1003,13 @@ def _emit_progress(context: ExecutionContext, completed: int, total: int, prefix
         context.progress_cb(f"{prefix} ({completed}/{total})")
     else:
         context.progress_cb(f"{prefix}…")
+
+
+def _request_label(spec: RequestSpec) -> str:
+    """The scope and the categories one request fetches ("My Hospital - male")."""
+    parts = [spec.scope_label.strip()] if spec.scope_label and spec.scope_label.strip() else []
+    parts += [part.strip() for part in spec.label_parts if part.strip() and part.strip() not in parts]
+    return " - ".join(parts) or "one requested scope"
 
 
 def _request_scope_label(spec: RequestSpec) -> str:
@@ -1087,6 +1096,7 @@ async def _execute_request_spec(
     context: ExecutionContext,
     trace_id: str,
 ) -> RequestExecutionResult:
+    failures: List[str] = []
     series, metrics_payload = await run_graphql_request(
         req=spec.req,
         label_parts=spec.label_parts,
@@ -1094,7 +1104,7 @@ async def _execute_request_spec(
         group_by_field=spec.group_by_field,
         add_time_period_labels=spec.add_time_period_labels,
         scope_label=spec.scope_label,
-        request_failures=request_failures,
+        request_failures=failures,
         client=client,
         user_sub=context.user_sub,
         job_id=context.job_id,
@@ -1108,7 +1118,8 @@ async def _execute_request_spec(
         value_mode=spec.value_mode,
         category_views=spec.category_views,
     )
-    return RequestExecutionResult(spec=spec, series=series, metrics_payload=metrics_payload)
+    request_failures.extend(failures)
+    return RequestExecutionResult(spec=spec, series=series, metrics_payload=metrics_payload, failure=failures[0] if failures else None)
 
 
 async def _execute_specs_concurrent(
@@ -1328,10 +1339,16 @@ async def execute_plan_async(
             # scope empty) is fatal; see the `if not all_series` check below.
             # A split runs one request per category under the same scope, so a
             # scope is missing only when none of its requests returned rows.
-            scopes_with_data = {_request_scope_label(result.spec) for result in request_results if result.series}
+            # A request that failed is named, whether or not its scope has data
+            # from other requests; a scope without rows and without a failure
+            # is empty.
+            failed_labels = sorted({_request_label(result.spec) for result in request_results if result.failure})
+            if failed_labels and all_series:
+                request_warnings.append(f"Could not load {', '.join(failed_labels)}: it is missing from the chart.")
+            scopes_with_data = {_request_scope_label(result.spec) for result in request_results if result.series or result.failure}
             empty_scope_labels = [
                 label
-                for label in (_request_scope_label(result.spec) for result in request_results if not result.series)
+                for label in (_request_scope_label(result.spec) for result in request_results if not result.series and not result.failure)
                 if label not in scopes_with_data
             ]
             if empty_scope_labels:
