@@ -134,6 +134,46 @@ def test_a_reply_to_a_clarified_edit_keeps_the_previous_plan() -> None:
     assert request["edits_previous_plan"] is True
 
 
+def test_a_clarification_the_planner_sends_is_pending() -> None:
+    # The triage proceeded; planning then asked for the test's cohorts.
+    events = FEMALE_DTN + [
+        _user_event("Compare DTN with a Mann-Whitney test", [{"entity": "metric", "value": "DTN"}]),
+        _decision("proceed", edits=False),
+        _decision("clarify", "Which two cohorts should be compared?"),
+        _user_event("male vs female", [{"entity": "sex", "value": "MALE"}, {"entity": "sex", "value": "FEMALE"}]),
+    ]
+    request = va._request_context(events, _latest("male vs female", [{"entity": "sex", "value": "MALE"}, {"entity": "sex", "value": "FEMALE"}]), edits_previous_plan=True)
+    assert request["answers_clarification"] is True
+    assert request["planner_question"].startswith("Compare DTN with a Mann-Whitney test")
+    assert "The assistant asked: Which two cohorts should be compared?" in request["planner_question"]
+    assert request["latest_plan_summary"] is None
+
+
+def test_a_planner_clarification_keeps_the_edit_it_asks_about() -> None:
+    events = FEMALE_DTN + [
+        _user_event("Is the difference significant?", []),
+        _decision("proceed", edits=True),
+        _decision("clarify", "Which two cohorts should be compared?"),
+        _user_event("my hospital vs Hospital X", [{"entity": "hospital_name", "value": "Hospital X"}]),
+    ]
+    request = va._request_context(events, _latest("my hospital vs Hospital X", [{"entity": "hospital_name", "value": "Hospital X"}]), edits_previous_plan=False)
+    assert request["edits_previous_plan"] is True
+    assert request["latest_plan_summary"] is not None
+
+
+def test_an_edit_pairs_the_plan_with_the_request_that_made_it() -> None:
+    # "DIDO for male patients" proceeded at the triage and failed planning: no plan of it was shown.
+    events = FEMALE_DTN + [
+        _user_event("DIDO for male patients", [{"entity": "metric", "value": "DIDO"}, {"entity": "sex", "value": "MALE"}]),
+        _decision("proceed", edits=False),
+        _decision("reject"),
+        _user_event("as a bar chart", [{"entity": "chart_type", "value": "BAR"}]),
+    ]
+    request = va._request_context(events, _latest("as a bar chart", [{"entity": "chart_type", "value": "BAR"}]), edits_previous_plan=True)
+    assert request["extracted_entities"]["metric"] == "DTN"
+    assert request["extracted_entities"]["sex"] == "FEMALE"
+
+
 def test_a_button_reply_reads_as_the_value_it_chose() -> None:
     payload = '/generate_visualization{"metric":"ADMISSION_NIHSS"}'
     events = [
