@@ -316,6 +316,16 @@ class Dimension:
                     except Exception:
                         raise ValueError("Semantic time grouping requires ISO date values in window bounds")
 
+            def _within(buckets: list[tuple[date, date]], start: date, end: date) -> list[tuple[date, date]]:
+                """Buckets of a stated range end at its bounds: the first starts on its
+                start, the last ends on its end. A range that runs to today keeps the
+                current period whole, with its name: no data lies after today."""
+                if buckets:
+                    buckets[0] = (max(buckets[0][0], start), buckets[0][1])
+                    if end < date.today():
+                        buckets[-1] = (buckets[-1][0], min(buckets[-1][1], end))
+                return buckets
+
             explicit_periods = list(getattr(time_spec, "periods", None) or [])
             if explicit_periods:
                 explicit_buckets: list[tuple[date, date]] = []
@@ -366,7 +376,7 @@ class Dimension:
                 while (y, m) <= end_key:
                     buckets.append(_month_bucket(y, m))
                     y, m = _shift_month(y, m, 1)
-                return buckets
+                return _within(buckets, start, end)
 
             def _quarter_bucket(year: int, quarter: int) -> tuple[date, date]:
                 start_month = (quarter - 1) * 3 + 1
@@ -417,7 +427,7 @@ class Dimension:
                 while (y, q) <= end_key:
                     buckets.append(_quarter_bucket(y, q))
                     y, q = _shift_quarter(y, q, 1)
-                return buckets
+                return _within(buckets, start, end)
 
             def _year_bucket(year: int) -> tuple[date, date]:
                 return date(year, 1, 1), date(year, 12, 31)
@@ -450,8 +460,7 @@ class Dimension:
                 if start > end:
                     start, end = end, start
 
-                buckets = [_year_bucket(y) for y in range(start.year, end.year + 1)]
-                return buckets
+                return _within([_year_bucket(y) for y in range(start.year, end.year + 1)], start, end)
 
             from datetime import timedelta
 
@@ -522,7 +531,7 @@ class Dimension:
                 while cur <= end:
                     buckets.append((cur, cur + timedelta(days=6)))
                     cur = cur + timedelta(days=7)
-                return buckets
+                return _within(buckets, start, end)
 
             if isinstance(window, S.TimeWindow) and grain == "BIWEEK":
                 unit = str(window.unit).upper()

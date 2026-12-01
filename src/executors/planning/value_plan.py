@@ -36,6 +36,16 @@ def value_period(value: S.ValueSpec) -> Tuple[str, str]:
     return default_time_bounds()
 
 
+def with_value_periods(plan: S.AnalysisPlan) -> S.AnalysisPlan:
+    """The plan with each value's period as the dates it covers now, so that a
+    chart of it later ("Show over time", "show it per quarter") covers the
+    same dates as the number."""
+    if not plan.values:
+        return plan
+    values = [value.model_copy(update={"period": S.TimeRange(start_date=start, end_date=end)}) for value in plan.values for start, end in [value_period(value)]]
+    return plan.model_copy(update={"values": values})
+
+
 def value_chart(value: S.ValueSpec) -> S.ChartSpec:
     start, end = value_period(value)
     return S.ChartSpec(
