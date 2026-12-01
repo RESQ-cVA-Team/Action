@@ -104,8 +104,9 @@ def attach_sanic_app_extensions(app: Sanic) -> None:
         body = request.json or {}
         question = body.get("question")
         entities = body.get("entities")
-        if not isinstance(question, str) or not isinstance(entities, dict):
-            return response.json({"error": "Body must include question (string) and entities (object)."}, status=400)
+        answer = body.get("answer", "chart")
+        if not isinstance(question, str) or not isinstance(entities, dict) or answer not in ("chart", "number", "test"):
+            return response.json({"error": "Body must include question (string) and entities (object); answer is chart, number or test."}, status=400)
 
-        scored = score_few_shot_examples(question, entities)
+        scored = score_few_shot_examples(question, entities, answer)
         return response.json({"scored": scored}, status=200)

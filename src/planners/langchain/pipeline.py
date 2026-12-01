@@ -395,7 +395,7 @@ def _select_few_shot_examples(question: str, entities: Dict[str, Any], max_items
     return selected
 
 
-def score_few_shot_examples(question: str, entities: Dict[str, Any]) -> List[Dict[str, Any]]:
+def score_few_shot_examples(question: str, entities: Dict[str, Any], answer: AnswerForm = "chart") -> List[Dict[str, Any]]:
     """Scores every loaded few-shot example against a candidate query, using
     the exact same _match_score/_select_few_shot_examples the live planner
     runs -- exposed via a debug HTTP route (see rasa_sdk_plugins) so "why
@@ -404,7 +404,7 @@ def score_few_shot_examples(question: str, entities: Dict[str, Any]) -> List[Dic
     "selected" flag rather than re-deriving the all-zero-scores tie-break
     rule here, so the preview can't drift out of sync with actual selection.
     """
-    selected_names = {ex["name"] for ex in _select_few_shot_examples(question, entities, _MAX_FEW_SHOTS)}
+    selected_names = {ex["name"] for ex in _select_few_shot_examples(question, entities, _MAX_FEW_SHOTS, answer)}
     scored = [
         {"name": ex["name"], "selected": ex["name"] in selected_names, **_match_score(question, entities, ex)}
         for ex in few_shot_examples
