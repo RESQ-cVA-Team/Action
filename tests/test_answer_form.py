@@ -43,6 +43,14 @@ def test_the_decision_names_the_answer_form_whatever_it_decides() -> None:
         assert outcome.answer == (answer if answer != "graph" else None)
 
 
+def test_a_chart_type_named_asks_for_a_chart() -> None:
+    # The planner's checks would otherwise want values for the number and reject them for the chart type.
+    reply = {"decision": "proceed", "reason": "all_required_fields_present", "answer_form": "number"}
+    with patch("src.planners.langchain.request_orchestrator._invoke_chain", return_value=reply):
+        outcome = _decision_stage(question="What is my median DTN as a bar chart?", entities={"metric": "DTN", "chart_type": "BAR"}, language="en")
+    assert outcome.answer == "chart"
+
+
 def test_examples_show_the_answer_form_asked() -> None:
     for example in get_few_shot_examples():
         assert f"ANSWER:\n{example['answer']}\n" in example["user"], example["name"]

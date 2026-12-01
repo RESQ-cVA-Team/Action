@@ -521,8 +521,6 @@ def _plain_plan_mismatch(entities: Dict[str, Any], plan: AnalysisPlan) -> Option
     chart_types = _entity_values((entities or {}).get("chart_type"))
     if chart_types and any(str(chart.chart_type).strip().upper() not in chart_types for chart in charts):
         issues.append(f"the plan's chart type is not the requested {', '.join(sorted(chart_types))}")
-    if chart_types and plan.values:
-        issues.append(f"a {', '.join(sorted(chart_types))} chart was asked for, not a value")
     if plan.statistical_tests:
         issues.append("the plan adds a statistical test that was not requested")
     return "; ".join(issues) or None

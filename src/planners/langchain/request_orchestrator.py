@@ -1931,7 +1931,8 @@ def _settle(
     """The decision model's judgement through the safeguards, which read the user's own words."""
     outcome = _apply_decision_safeguards(asked, _user_words(question), entities, pending_clarification)
     outcome.edits_previous_plan = asked.edits_previous_plan
-    outcome.answer = asked.answer
+    # A chart type named asks for a chart, which a number cannot be.
+    outcome.answer = "chart" if asked.answer == "number" and _entity_present(entities, "chart_type") else asked.answer
     return outcome
 
 
