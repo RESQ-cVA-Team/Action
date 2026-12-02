@@ -33,7 +33,7 @@ def test_every_example_counts_the_options_its_words_name() -> None:
                 assert keys == set(named.get(metric, [])), example["name"]
 
 
-def test_a_plan_counts_exactly_the_options_named() -> None:
+def test_a_plan_counts_every_option_named() -> None:
     ct = {"IMAGING_TYPE": ["ct", "ct_cta", "ct_cta_perfusion"]}
 
     def plan(*groups: list) -> AnalysisPlan:
@@ -48,4 +48,6 @@ def test_a_plan_counts_exactly_the_options_named() -> None:
     _assert_categories_are_the_options_named(plan(["ct", "ct_cta", "ct_cta_perfusion"]), ct)
     _assert_categories_are_the_options_named(plan(["ct", "ct_cta"], ["ct_cta_perfusion"]), ct)
     _assert_categories_are_the_options_named(plan([]), ct)
+    # An option written in words the names miss may be counted too.
+    _assert_categories_are_the_options_named(plan(["ct", "ct_cta", "ct_cta_perfusion", "mr_dwi_flair"]), ct)
 

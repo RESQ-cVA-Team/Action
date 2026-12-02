@@ -145,15 +145,16 @@ def _coerce_analysis_plan(response: Any) -> AnalysisPlan:
 
 def _assert_categories_are_the_options_named(plan: AnalysisPlan, named: Dict[str, List[str]]) -> None:
     """A metric whose options the user's words name counts those options: the
-    categories its entries give, together, are the ones OPTIONS_NAMED lists.
-    A metric charted as a whole (no categories) is left to the plan."""
+    categories its entries give, together, include every one OPTIONS_NAMED
+    lists. The names can miss an option the user wrote in other words, so
+    the plan may count more. A metric charted as a whole is left to the plan."""
     counted: Dict[str, set[str]] = {}
     for entry in [m for chart in plan.charts or [] for m in chart.metrics] + list(plan.values or []):
         counted.setdefault(str(entry.metric).upper(), set()).update(entry.categories or [])
     for metric, keys in counted.items():
         expected = set(named.get(metric, []))
-        if keys and expected and keys != expected:
-            raise ValueError(f"{metric} categories are {sorted(keys)}, but the user's words name the options {sorted(expected)} (OPTIONS_NAMED): count exactly those.")
+        if keys and not expected <= keys:
+            raise ValueError(f"{metric} categories are {sorted(keys)}, but the user's words also name {sorted(expected - keys)} (OPTIONS_NAMED): count every option named.")
 
 
 def _assert_required_semantics(plan: AnalysisPlan) -> None:
