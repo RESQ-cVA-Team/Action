@@ -3,7 +3,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from src.planners.langchain.option_names import names_in_question
-from src.shared.ssot_loader import get_enum_options, get_metric_data_type
+from src.shared.ssot_loader import get_enum_options, get_metric_data_type, is_multiple_choice
 
 _CODE = re.compile(r"\b[A-Z][A-Z0-9_]*\b")
 
@@ -20,6 +20,11 @@ def metric_data_types(question: str, entities: Dict[str, Any]) -> Dict[str, str]
 
 def metric_data_types_json(question: str, entities: Dict[str, Any]) -> str:
     return json.dumps(metric_data_types(question, entities))
+
+
+def multiple_choice_json(question: str, entities: Dict[str, Any]) -> str:
+    """The metrics the request mentions whose cases can have several options at once."""
+    return json.dumps([code for code in metric_data_types(question, entities) if is_multiple_choice(code)])
 
 
 def metric_options(question: str, entities: Dict[str, Any]) -> Dict[str, Dict[str, str]]:

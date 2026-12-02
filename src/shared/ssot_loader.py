@@ -211,6 +211,8 @@ def get_metric_metadata() -> Dict[str, Dict[str, Any]]:
         angels_awards = item.get("angels_awards")
         if isinstance(angels_awards, dict):
             meta["angels_awards"] = angels_awards
+        if item.get("multiple_choice") is True:
+            meta["multiple_choice"] = True
 
         descriptions = _coerce_description_map(item.get("descriptions"))
         if descriptions:
@@ -586,6 +588,11 @@ def get_metric_data_type(metric_code: str) -> Optional[str]:
     """SSOT data_type of a metric (Numeric or Enum), None for an unknown code."""
     data_type = (_metric_meta_cached().get((metric_code or "").upper()) or {}).get("data_type")
     return str(data_type) if isinstance(data_type, str) and data_type.strip() else None
+
+
+def is_multiple_choice(metric_code: str) -> bool:
+    """A metric whose cases can have several of its options at once."""
+    return (_metric_meta_cached().get((metric_code or "").upper()) or {}).get("multiple_choice") is True
 
 
 def get_operator_symbol(operator_code: str) -> str:

@@ -89,7 +89,8 @@
       "parts_left_out": "Část dat pro {label} nebylo možné použít: chybí {omitted} z {total} částí.",
       "service_errors": "Datová služba u {label} ohlásila chyby, část dat proto může chybět.",
       "no_usable_data": "Pro {label} nepřišla žádná použitelná data.",
-      "unanswered": "{metric}, {scope}: {unanswered} z {total} případů nemá zaznamenanou odpověď, a proto nejsou započítány."
+      "unanswered": "{metric}, {scope}: {unanswered} z {total} případů nemá zaznamenanou odpověď, a proto nejsou započítány.",
+      "options_overlap": "{metric}: jeden případ může mít více možností, proto se nesčítají a jejich podíly dohromady nedávají 100 %."
     }
   }
 }
