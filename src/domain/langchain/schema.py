@@ -944,6 +944,13 @@ class ChartSpec(BaseModel):
             return self
         if self.semantics.measure is None:
             raise ValueError("Chart semantics.measure is required when semantics is present.")
+        time = self.semantics.time
+        grouped = bool(self.semantics.splits) or (time is not None and bool(time.grain or time.periods))
+        numeric = [entry.metric for entry in self.metrics if get_metric_data_type(entry.metric) == "Numeric"]
+        if self.semantics.measure.type == "RATE" and grouped and numeric:
+            raise ValueError(
+                f"{', '.join(numeric)} is Numeric, so it has no share of cases per period or group: use its MEDIAN or MEAN, or a yes/no metric of the cases meeting a threshold."
+            )
         return self
 
 
