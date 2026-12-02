@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Union
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import ValidationError
 
+from src.domain.dto.response import Notice
 from src.domain.langchain.schema import (
     TIME_INTERVALS,
     AnalysisPlan,
@@ -31,6 +32,7 @@ from src.domain.langchain.schema import (
     StrokeFilter,
     TimeSemanticsSpec,
     ValueSpec,
+    overlapping_options,
 )
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm
@@ -77,6 +79,8 @@ class VisualizationRequestOutcome:
     edits_previous_plan: Optional[bool] = None
     # How the request is answered: with values, charts or statistical tests.
     answer: Optional[AnswerForm] = None
+    # A clarification's message as a locale key, written in the user's language by the action.
+    notice: Optional[Notice] = None
 
 
 _ORCHESTRATOR_ENABLED = env_util.env_flag("ACTIONS_LLM_REQUEST_ORCHESTRATOR_ENABLED", default=True)
@@ -1815,6 +1819,32 @@ def _has_distinct_metric_cohorts(metric_a: Optional[CohortSpec], metric_b: Optio
     return cohort_a is not None and cohort_b is not None and cohort_a != cohort_b
 
 
+# Charts that add their slices or steps up into one whole.
+_ADDING_UP_CHART_NOTICES = {
+    "PIE": "action.visualization.pie_of_overlapping_options",
+    "WATERFALL": "action.visualization.waterfall_of_overlapping_options",
+}
+
+
+def _validate_options_added_up(plan: AnalysisPlan) -> Optional[VisualizationRequestOutcome]:
+    """A pie or waterfall chart of several options a case can have together
+    would add up shares that overlap: say why and offer a bar chart instead
+    of drawing it."""
+    for chart in plan.charts or []:
+        key = _ADDING_UP_CHART_NOTICES.get(chart.chart_type)
+        metrics = overlapping_options(chart.metrics) if key else []
+        if metrics:
+            names = ", ".join(ssot_loader.get_metric_display_name(code) for code in metrics)
+            return VisualizationRequestOutcome(
+                decision="clarify",
+                reason="overlapping_options_added_up",
+                clarification_type="chart_type",
+                clarification_options=["BAR"],
+                notice=Notice(key=key, params={"metric": names}),
+            )
+    return None
+
+
 def _validate_statistical_plan_readiness(plan: AnalysisPlan) -> Optional[VisualizationRequestOutcome]:
     logger.info("Entering _validate_statistical_plan_readiness")
     tests = list(plan.statistical_tests or [])
@@ -2348,6 +2378,11 @@ def orchestrate_visualization_request(
             if stats_validation is not None:
                 logger.info("Returning statistical validation result")
                 return stats_validation
+
+            added_up = _validate_options_added_up(plan)
+            if added_up is not None:
+                logger.info("Orchestrator clarify on the plan: %s", added_up.reason)
+                return added_up
 
             logger.info("Creating and returning VisualizationRequestOutcome")
             outcome = VisualizationRequestOutcome(

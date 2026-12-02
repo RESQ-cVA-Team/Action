@@ -17,7 +17,7 @@ def _load_helpers():
     required = {
         "_is_missing_temporal_bounds_error",
         "_build_empty_plan_clarification",
-        "_build_metric_clarification_prompt",
+        "_clarification_prompt",
     }
     selected = [
         node for node in module_ast.body if isinstance(node, ast.FunctionDef) and node.name in required
@@ -30,6 +30,7 @@ def _load_helpers():
         "Dict": __import__("typing").Dict,
         "List": __import__("typing").List,
         "Optional": __import__("typing").Optional,
+        "Notice": None,
         # Translation passthrough for isolated tests.
         "translate": lambda _key, language=None, default=None, params=None: (
             default if default is not None else f"Which metric did you mean: {params['options']}?"
@@ -99,7 +100,7 @@ class VisualizationActionClarificationHelpersTests(unittest.TestCase):
 
     def test_metric_clarification_prompt_uses_display_names_and_canonical_payloads(self) -> None:
         ns = _load_helpers()
-        builder = ns["_build_metric_clarification_prompt"]
+        builder = ns["_clarification_prompt"]
 
         message, buttons = builder("metric", ["DTN", "DTG"], "en", "fallback")
 
@@ -114,7 +115,7 @@ class VisualizationActionClarificationHelpersTests(unittest.TestCase):
 
     def test_metric_clarification_prompt_falls_back_for_non_metric_or_unknown_options(self) -> None:
         ns = _load_helpers()
-        builder = ns["_build_metric_clarification_prompt"]
+        builder = ns["_clarification_prompt"]
 
         message, buttons = builder("metric", ["DTN", "UNKNOWN"], "en", "fallback")
         self.assertEqual(message, "fallback")
