@@ -261,16 +261,14 @@ def _first_case_count(kpi1: Any) -> Optional[float]:
 
 def _numeric_row_value(kpi1: Any, value_mode: str) -> Optional[float]:
     """One numeric row's y-value: the case count for "count", the share of
-    cases for "percent", else the mean or median. The statistics never fall
-    back to the case count, so a period without cases has no value."""
+    cases for "percent", else the mean or median asked for. A statistic the
+    data API leaves out is missing, never another one in its place."""
     if value_mode == "count":
         return _first_case_count(kpi1)
     if value_mode == "percent":
-        percent = _first_percent(kpi1)
-        if percent is not None:
-            return percent
-    statistics = (kpi1.mean, kpi1.median) if value_mode == "mean" else (kpi1.median, kpi1.mean)
-    return next((float(s) for s in statistics if isinstance(s, (int, float))), None)
+        return _first_percent(kpi1)
+    statistic = kpi1.mean if value_mode == "mean" else kpi1.median
+    return float(statistic) if isinstance(statistic, (int, float)) else None
 
 
 def map_metrics_payload_to_series(
