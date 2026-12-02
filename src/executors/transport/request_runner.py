@@ -6,6 +6,7 @@ import logging
 from typing import Any, Callable, Dict, List, Optional, cast
 
 from src.domain.dto.charts.types import ChartSeries
+from src.domain.dto.response import Notice
 from src.domain.graphql.request import GraphQLQueryRequest
 from src.domain.graphql.response import Metric
 from src.executors.graphql.client import GraphQLProxyClient, GraphQLProxyError
@@ -71,7 +72,7 @@ async def run_graphql_request(
     semaphore: asyncio.Semaphore,
     job_id: Optional[str] = None,
     scope_label: Optional[str] = None,
-    request_warnings: Optional[List[str]] = None,
+    request_warnings: Optional[List[Notice]] = None,
     log_graphql_query: bool = False,
     batched_time_periods: Optional[List[Any]] = None,
     query_cb: Optional[GraphQLQueryCallback] = None,
@@ -176,11 +177,10 @@ async def run_graphql_request(
         )
         return [], None
 
-    def _append_warning(message: str) -> None:
-        if request_warnings is None:
-            return
-        if message not in request_warnings:
-            request_warnings.append(message)
+    def _append_warning(key: str, **params: Any) -> None:
+        notice = Notice(key=key, params={name: str(value) for name, value in params.items()})
+        if request_warnings is not None and notice not in request_warnings:
+            request_warnings.append(notice)
 
     metrics_payload = None
     if (x := resp) and (x := x.data) and (x := x.get_metrics) and (x := x.metrics):
@@ -220,7 +220,7 @@ async def run_graphql_request(
             ),
         )
         if has_errors:
-            _append_warning(f"No data returned for {request_label}; the backend returned validation errors.")
+            _append_warning("action.notes.request_rejected", label=request_label)
         return [], None
 
     metric_count = len(metrics_payload)
@@ -283,15 +283,12 @@ async def run_graphql_request(
 
     if not series:
         if total_rows > 0:
-            if skipped_rows > 0 or getattr(resp, "errors", None):
-                detail_bits: List[str] = []
-                if skipped_rows > 0:
-                    detail_bits.append(f"{skipped_rows}/{total_rows} row(s) were omitted")
-                if getattr(resp, "errors", None):
-                    detail_bits.append("the backend returned validation errors")
-                _append_warning(f"Partial data returned for {request_label}; {' and '.join(detail_bits)}.")
-            else:
-                _append_warning(f"No usable data was returned for {request_label}; 0/{total_rows} row(s) had valid data.")
+            if skipped_rows > 0:
+                _append_warning("action.notes.parts_left_out", label=request_label, omitted=skipped_rows, total=total_rows)
+            if getattr(resp, "errors", None):
+                _append_warning("action.notes.service_errors", label=request_label)
+            if not skipped_rows and not getattr(resp, "errors", None):
+                _append_warning("action.notes.no_usable_data", label=request_label)
 
         logger.warning(
             "[plan_executor] Metrics payload mapped to zero series (groupBy=%s, labels=%s, hash=%s, metrics=%s, kpi_groups=%s)",
@@ -315,14 +312,9 @@ async def run_graphql_request(
         return series, metrics_payload
 
     has_graphql_errors = bool(getattr(resp, "errors", None))
-    if skipped_rows > 0 or has_graphql_errors:
-        warning_bits: List[str] = []
-        if skipped_rows > 0:
-            warning_bits.append(f"{skipped_rows}/{total_rows} row(s) were omitted")
-        if has_graphql_errors:
-            warning_bits.append("the backend returned validation errors")
-
-        warning_text = f"Partial data returned for {request_label}; {' and '.join(warning_bits)}."
-        _append_warning(warning_text)
+    if skipped_rows > 0:
+        _append_warning("action.notes.parts_left_out", label=request_label, omitted=skipped_rows, total=total_rows)
+    if has_graphql_errors:
+        _append_warning("action.notes.service_errors", label=request_label)
 
     return series, metrics_payload

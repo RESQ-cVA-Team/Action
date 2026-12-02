@@ -18,7 +18,12 @@
       "internal_error_generating": "Chyba při generování vizualizace: {error}",
       "internal_error_guided": "Chyba při generování řízené vizualizace: {error}",
       "show_answer_as_chart": "Zobrazit v čase",
-      "no_answer_to_chart": "V této konverzaci není žádná číselná odpověď, kterou by šlo zobrazit jako graf."
+      "no_answer_to_chart": "V této konverzaci není žádná číselná odpověď, kterou by šlo zobrazit jako graf.",
+      "next_metric_payload": "Zobraz stejný graf pro {metric}",
+      "next_metric_button": "Zobrazit {metric}",
+      "next_metric_suggestion": "Chcete stejnou vizualizaci zobrazit pro {metric}?",
+      "next_metric_button_clear": "Zobrazit {metric} (bez filtrů)",
+      "next_metric_payload_clear": "Zobraz stejný graf pro {metric} bez filtrů"
     },
     "errors": {
       "visualization_timeout": "Generování vizualizace vypršelo. Zkuste to prosím znovu.",
@@ -72,6 +77,19 @@
       "stats_skipped_many": "Bylo přeskočeno {stats_skipped} statistických testů.",
       "stats_errors_one": "Jeden statistický test se nepodařilo dokončit.",
       "stats_errors_many": "Nepodařilo se dokončit {stats_errors} statistických testů."
+    },
+    "notes": {
+      "prefix": "Poznámka: {text}",
+      "groupings_ignored": "Požadované seskupení není k dispozici, graf proto podle něj seskupen není.",
+      "not_loaded": "{labels} se nepodařilo načíst, v grafu proto chybí.",
+      "no_data": "Pro {labels} nejsou k dispozici žádná data, v grafu proto chybí.",
+      "empty_series_left_out": "{names} v tomto rozsahu nemá žádná data, v grafu proto chybí.",
+      "nothing_left": "Pro tento graf nejsou ve zvoleném období žádná data. Zkuste delší období nebo méně filtrů.",
+      "request_rejected": "Datová služba požadavek pro {label} odmítla, proto chybí.",
+      "parts_left_out": "Část dat pro {label} nebylo možné použít: chybí {omitted} z {total} částí.",
+      "service_errors": "Datová služba u {label} ohlásila chyby, část dat proto může chybět.",
+      "no_usable_data": "Pro {label} nepřišla žádná použitelná data.",
+      "unanswered": "{metric}, {scope}: {unanswered} z {total} případů nemá zaznamenanou odpověď, a proto nejsou započítány."
     }
   }
 }

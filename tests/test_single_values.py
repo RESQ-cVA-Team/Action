@@ -91,7 +91,7 @@ class ValueExecutionTests(unittest.TestCase):
         self.assertEqual((result.value, result.patients, result.statistic), (161.0, 39, "MEDIAN"))
         self.assertEqual((result.start_date, result.end_date), ("2025-01-01", "2025-12-31"))
 
-    def test_a_count_of_chosen_options_is_out_of_the_cohort(self) -> None:
+    def test_a_count_of_chosen_options_is_out_of_the_answers(self) -> None:
         labels = ["CT", "CT CTA", "CT CTA perfusion", "MR DWI/FLAIR", "MR DWI/FLAIR MRA", "MR DWI/FLAIR MRA perfusion"]
         value = ValueSpec.model_validate(
             {
@@ -102,8 +102,8 @@ class ValueExecutionTests(unittest.TestCase):
                 "dataOrigin": _MY_HOSPITAL,
             }
         )
-        result = _execute(value, _response("IMAGING_TYPE", {"caseCount": [35, 37, 48, 14, 57, 24], "cohortSize": 219}, labels))
-        self.assertEqual((result.value, result.patients), (120.0, 219))
+        result = _execute(value, _response("IMAGING_TYPE", {"caseCount": [35, 37, 48, 14, 57, 24], "cohortSize": 230, "normalizedCohortSize": [215]}, labels))
+        self.assertEqual((result.value, result.patients, result.unanswered), (120.0, 215, 15))
         self.assertEqual(result.metric, ChartMetric(metric="IMAGING_TYPE", categories=["ct", "ct_cta", "ct_cta_perfusion"]))
 
 
@@ -130,6 +130,15 @@ class ValueAnswerTests(unittest.TestCase):
         with patch.object(value_answer, "_write_now", return_value=None):
             (sentence,) = asyncio.run(value_answer.answer_values([self._result()], "cs"))
         self.assertEqual(sentence, "Medián – door-to-needle, 2025, My Hospital: 161 minut (počet pacientů: 39).")
+
+    def test_cases_without_an_answer_are_named_beside_the_patients(self) -> None:
+        share = self._result(metric=ChartMetric(metric="THROMBOLYSIS"), statistic="RATE", value=61.3, patients=687, unanswered=222)
+        facts = value_answer.value_facts(share, "en")
+        self.assertEqual(facts["patients_without_answer"], 222)
+        self.assertTrue(value_answer.sentence_keeps_the_numbers("In 2025, 61.3 % of 687 patients had thrombolysis; 222 cases have no recorded answer.", facts))
+        with patch.object(value_answer, "_write_now", return_value=None):
+            (sentence,) = asyncio.run(value_answer.answer_values([share], "en"))
+        self.assertTrue(sentence.endswith("(patients: 687; without a recorded answer, not counted: 222)."), sentence)
 
     def test_a_period_without_cases_says_so_without_the_model(self) -> None:
         with patch.object(value_answer, "_write_now", side_effect=AssertionError("no model call")):

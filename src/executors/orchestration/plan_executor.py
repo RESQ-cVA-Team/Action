@@ -10,7 +10,7 @@ from uuid import uuid4
 from src.domain.dto.analytics import StatisticalTestResult
 from src.domain.dto.charts.types import ChartMetric, ChartSeries
 from src.domain.dto.execution_summary import ExecutionBatchSummary, ExecutionSummary
-from src.domain.dto.response import VisualizationResponse
+from src.domain.dto.response import Notice, VisualizationResponse
 from src.domain.dto.value import ValueResult
 from src.domain.graphql.request import BooleanFilter as GQLBooleanFilter
 from src.domain.graphql.request import DataOrigin, MetricRequest
@@ -25,7 +25,7 @@ from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTest
 from src.executors.graphql.client import GraphQLProxyClient
 from src.executors.mapping.chart_builder import build_chart_dto, format_filter_text, trim_numeric_chart_zero_tails
 from src.executors.mapping.filter_mapper import to_gql_filter
-from src.executors.mapping.series_mapper import merge_series_by_name
+from src.executors.mapping.series_mapper import merge_series_by_name, metric_label_from_alias
 from src.executors.mapping.summary_builder import (
     make_execution_summary,
 )
@@ -1022,6 +1022,34 @@ def _request_scope_label(spec: RequestSpec) -> str:
     return "one requested scope"
 
 
+def _known_and_unanswered(kpi1: Any) -> tuple[Optional[int], int]:
+    """Cases with a recorded answer and cases without one, for a metric that
+    counts each case once; a Numeric metric's cases all have a value."""
+    known = getattr(kpi1, "normalized_cohort_size", None) or []
+    cohort = getattr(kpi1, "cohort_size", None)
+    if len(known) != 1 or not isinstance(cohort, int):
+        return cohort, 0
+    return known[0], cohort - known[0]
+
+
+def _unanswered_notices(request_results: List[RequestExecutionResult]) -> List[Notice]:
+    """For each metric and scope of a chart, the cases its counts and shares
+    leave out for lack of a recorded answer."""
+    tallies: Dict[tuple[str, str], List[int]] = {}
+    for result in request_results:
+        for alias, metric in (result.metrics_payload or {}).items():
+            for kpi in metric.kpi_group:
+                known, unanswered = _known_and_unanswered(kpi.kpi1)
+                tally = tallies.setdefault((metric_label_from_alias(alias), _request_scope_label(result.spec)), [0, 0])
+                tally[0] += unanswered
+                tally[1] += (known or 0) + unanswered
+    return [
+        Notice(key="action.notes.unanswered", params={"metric": metric, "scope": scope, "unanswered": str(unanswered), "total": str(total)})
+        for (metric, scope), (unanswered, total) in sorted(tallies.items())
+        if unanswered > 0
+    ]
+
+
 def _chart_value_mode(chart: Any) -> str:
     semantics = getattr(chart, "semantics", None)
     measure = getattr(semantics, "measure", None) if semantics is not None else None
@@ -1055,7 +1083,8 @@ def _primary_specs(
 
 async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: str) -> ValueResult:
     """A value is fetched as a chart over its one period; its number is that
-    period's single point and its patients the metric's cohort there."""
+    period's single point, its patients the cases with a recorded answer
+    there, and the cases without one are counted apart."""
     chart = value_chart(value)
     metric_requests, _, metric_data_origins, metric_scope_labels = build_metric_requests(plan_chart=chart)
     (batch,) = compile_chart_grouping(chart).batches
@@ -1074,14 +1103,15 @@ async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: 
         raise _to_execution_error(request_failures or ["no_data"], trace_id=trace_id)
     if len(points) != 1:
         raise ValueError(f"A value's request returned {len(points)} points instead of one.")
-    cohorts = [kpi.kpi1.cohort_size for result in results for metric in (result.metrics_payload or {}).values() for kpi in metric.kpi_group if kpi.kpi1 is not None]
+    counted = [_known_and_unanswered(kpi.kpi1) for result in results for metric in (result.metrics_payload or {}).values() for kpi in metric.kpi_group if kpi.kpi1 is not None]
     start, end = value_period(value)
     filters = format_filter_text(value.filters, include_date=False)
     return ValueResult(
         metric=ChartMetric(metric=value.metric, categories=list(value.categories or [])),
         statistic=value.measure.type,
         value=points[0].y,
-        patients=cohorts[0] if cohorts else None,
+        patients=counted[0][0] if counted else None,
+        unanswered=counted[0][1] if counted else 0,
         start_date=start,
         end_date=end,
         scope=specs[0].scope_label,
@@ -1092,7 +1122,7 @@ async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: 
 async def _execute_request_spec(
     spec: RequestSpec,
     request_failures: List[str],
-    request_warnings: List[str],
+    request_warnings: List[Notice],
     context: ExecutionContext,
     trace_id: str,
 ) -> RequestExecutionResult:
@@ -1125,7 +1155,7 @@ async def _execute_request_spec(
 async def _execute_specs_concurrent(
     specs: List[RequestSpec],
     request_failures: List[str],
-    request_warnings: List[str],
+    request_warnings: List[Notice],
     context: ExecutionContext,
     trace_id: str,
     total_requests: int,
@@ -1162,7 +1192,7 @@ async def _execute_specs_concurrent(
 async def _execute_specs_sequential(
     specs: List[RequestSpec],
     request_failures: List[str],
-    request_warnings: List[str],
+    request_warnings: List[Notice],
     context: ExecutionContext,
     trace_id: str,
     total_requests: int,
@@ -1263,9 +1293,9 @@ async def execute_plan_async(
     for plan_chart in plan_charts:
         dropped_splits = _sanitize_chart_semantics_for_execution(plan_chart, trace_id=trace_id_resolved)
         if dropped_splits > 0:
-            warning_text = "One or more requested grouping fields were invalid and were ignored. The chart was rendered without those groupings."
-            if warning_text not in response.warnings:
-                response.warnings.append(warning_text)
+            notice = Notice(key="action.notes.groupings_ignored")
+            if notice not in response.warnings:
+                response.warnings.append(notice)
 
     try:
         estimated_queries = estimate_query_count_for_plan(plan)
@@ -1314,7 +1344,7 @@ async def execute_plan_async(
 
         for batch in compiled_grouping.batches:
             request_failures: List[str] = []
-            request_warnings: List[str] = []
+            request_warnings: List[Notice] = []
             primary_specs = _primary_specs(planChart, batch, metric_requests, metric_data_origins, metric_scope_labels)
             total_requests = max(1, len(primary_specs))
             actual_queries += total_requests
@@ -1344,7 +1374,7 @@ async def execute_plan_async(
             # is empty.
             failed_labels = sorted({_request_label(result.spec) for result in request_results if result.failure})
             if failed_labels and all_series:
-                request_warnings.append(f"Could not load {', '.join(failed_labels)}: it is missing from the chart.")
+                request_warnings.append(Notice(key="action.notes.not_loaded", params={"labels": ", ".join(failed_labels)}))
             scopes_with_data = {_request_scope_label(result.spec) for result in request_results if result.series or result.failure}
             empty_scope_labels = [
                 label
@@ -1353,7 +1383,8 @@ async def execute_plan_async(
             ]
             if empty_scope_labels:
                 missing_labels = ", ".join(sorted(set(empty_scope_labels)))
-                request_warnings.append(f"No data returned for: {missing_labels}. This scope was omitted from the chart.")
+                request_warnings.append(Notice(key="action.notes.no_data", params={"labels": missing_labels}))
+            request_warnings.extend(_unanswered_notices(request_results))
 
             for warning_msg in request_warnings:
                 if warning_msg not in response.warnings:
@@ -1366,7 +1397,7 @@ async def execute_plan_async(
                                 "operation": "execute_plan_async",
                                 "outcome": "degraded",
                                 "chart_type": planChart.chart_type or "Chart",
-                                "warning_text": warning_msg,
+                                "warning_key": warning_msg.key,
                             }
                         },
                     )
@@ -1404,16 +1435,14 @@ async def execute_plan_async(
 
             if trim_result.dropped_series_names:
                 dropped_series = ", ".join(sorted(set(trim_result.dropped_series_names)))
-                warning_text = f"Zero-edge trimming removed empty series for {planChart.chart_type or 'chart'}: {dropped_series}."
-                if warning_text not in response.warnings:
-                    response.warnings.append(warning_text)
+                notice = Notice(key="action.notes.empty_series_left_out", params={"names": dropped_series})
+                if notice not in response.warnings:
+                    response.warnings.append(notice)
 
             if not all_series:
-                warning_text = (
-                    f"No data remained for {planChart.chart_type or 'chart'} after trimming leading and trailing zero tails; the chart was omitted. Try a wider date range or different filters."
-                )
-                if warning_text not in response.warnings:
-                    response.warnings.append(warning_text)
+                notice = Notice(key="action.notes.nothing_left")
+                if notice not in response.warnings:
+                    response.warnings.append(notice)
                 continue
 
             vis_chart = build_chart_dto(

@@ -37,9 +37,21 @@ _UNITS = {
 }
 
 _FIXED = {
-    "en": {"answer": "{statistic} – {subject}, {context}: {value} (patients: {patients}).", "no_cases": "{statistic} – {subject}, {context}: no cases."},
-    "cs": {"answer": "{statistic} – {subject}, {context}: {value} (počet pacientů: {patients}).", "no_cases": "{statistic} – {subject}, {context}: žádné případy."},
-    "el": {"answer": "{statistic} – {subject}, {context}: {value} (ασθενείς: {patients}).", "no_cases": "{statistic} – {subject}, {context}: κανένα περιστατικό."},
+    "en": {
+        "answer": "{statistic} – {subject}, {context}: {value} (patients: {patients}).",
+        "answer_unanswered": "{statistic} – {subject}, {context}: {value} (patients: {patients}; without a recorded answer, not counted: {unanswered}).",
+        "no_cases": "{statistic} – {subject}, {context}: no cases.",
+    },
+    "cs": {
+        "answer": "{statistic} – {subject}, {context}: {value} (počet pacientů: {patients}).",
+        "answer_unanswered": "{statistic} – {subject}, {context}: {value} (počet pacientů: {patients}; bez zaznamenané odpovědi, nezapočítáno: {unanswered}).",
+        "no_cases": "{statistic} – {subject}, {context}: žádné případy.",
+    },
+    "el": {
+        "answer": "{statistic} – {subject}, {context}: {value} (ασθενείς: {patients}).",
+        "answer_unanswered": "{statistic} – {subject}, {context}: {value} (ασθενείς: {patients}· χωρίς καταγεγραμμένη απάντηση, δεν υπολογίζονται: {unanswered}).",
+        "no_cases": "{statistic} – {subject}, {context}: κανένα περιστατικό.",
+    },
 }
 
 _PROMPT = ChatPromptTemplate.from_messages(  # type: ignore[attr-defined]
@@ -108,6 +120,7 @@ def value_facts(value: Any, language: str) -> Dict[str, Any]:
         "value": format_number(value.value, value.statistic, language),
         "unit": unit,
         "patients": value.patients,
+        "patients_without_answer": value.unanswered or None,
         "period": period_label(value.start_date, value.end_date),
     }
     options = option_names(value.metric, language)
@@ -129,12 +142,13 @@ def fixed_sentence(value: Any, language: str) -> str:
         return texts["no_cases"].format(**params)
     unit = _unit(value, language)
     number = format_number(value.value, value.statistic, language)
-    return texts["answer"].format(**params, value=f"{number} {unit}" if unit else number, patients=value.patients)
+    template = texts["answer_unanswered"] if value.unanswered else texts["answer"]
+    return template.format(**params, value=f"{number} {unit}" if unit else number, patients=value.patients, unanswered=value.unanswered)
 
 
 def sentence_keeps_the_numbers(sentence: str, facts: Dict[str, Any]) -> bool:
     found = _NUMBER.findall(sentence)
-    allowed = {facts["value"], str(facts.get("patients"))}
+    allowed = {facts["value"], str(facts.get("patients")), str(facts.get("patients_without_answer"))}
     for text in (facts.get("period"), facts.get("scope"), facts.get("filters")):
         for number in _NUMBER.findall(str(text or "")):
             allowed.update({number, number.lstrip("0") or "0"})

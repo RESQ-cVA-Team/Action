@@ -13,7 +13,7 @@ from src.planners.langchain.request_orchestrator import _decision_stage
 
 
 def _kpi(**kpi1):
-    base = {"median": None, "mean": None, "case_count": [], "d1": None, "cohort_size": None, "percents": None}
+    base = {"median": None, "mean": None, "case_count": [], "d1": None, "cohort_size": None, "normalized_cohort_size": None, "percents": None}
     base.update(kpi1)
     return SimpleNamespace(kpi1=SimpleNamespace(**base), grouped_by=None, time_period=None, data_origin=None)
 
@@ -25,14 +25,16 @@ def _map(payload, value_mode, **kwargs):
 
 
 class PercentSeriesMappingTests(unittest.TestCase):
-    def test_categorical_metric_uses_backend_percents(self) -> None:
-        payload = {"metric_ARRIVAL_MODE": SimpleNamespace(kpi_group=[_kpi(case_count=[30, 70], percents=[30.0, 70.0])], labels=["ems", "private"])}
+    def test_a_share_is_out_of_the_cases_with_a_recorded_answer(self) -> None:
+        # 25 of 125 cases have no recorded arrival mode.
+        kpi = _kpi(case_count=[30, 70], percents=[24.0, 56.0], cohort_size=125, normalized_cohort_size=[100])
+        payload = {"metric_ARRIVAL_MODE": SimpleNamespace(kpi_group=[kpi], labels=["ems", "private"])}
         self.assertEqual([p.y for p in _map(payload, "count")[0].data], [30.0, 70.0])
         self.assertEqual([p.y for p in _map(payload, "percent")[0].data], [30.0, 70.0])
 
-    def test_categorical_metric_derives_percents_from_counts_when_backend_omits_them(self) -> None:
+    def test_a_share_without_a_count_of_answers_is_a_gap(self) -> None:
         payload = {"metric_ARRIVAL_MODE": SimpleNamespace(kpi_group=[_kpi(case_count=[1, 3])], labels=["ems", "private"])}
-        self.assertEqual([p.y for p in _map(payload, "percent")[0].data], [25.0, 75.0])
+        self.assertEqual([p.y for p in _map(payload, "percent")[0].data], [None, None])
 
     def test_distribution_uses_bin_percents(self) -> None:
         d1 = SimpleNamespace(edges=[30, 40, 50], case_count=[8, 12, 20], percents=[20.0, 30.0, 50.0])
@@ -59,16 +61,16 @@ class PercentSeriesMappingTests(unittest.TestCase):
         self.assertEqual([s.data[0].y for s in series], [float(n) for n in range(1, len(labels) + 1)])
 
     def test_grouped_yes_no_row_plots_yes_by_label_not_order(self) -> None:
-        kpi = _kpi(case_count=[30, 70], percents=[30.0, 70.0], cohort_size=100)
+        kpi = _kpi(case_count=[30, 70], percents=[30.0, 70.0], cohort_size=100, normalized_cohort_size=[100])
         kpi.time_period = SimpleNamespace(start_date="2026-01-01", end_date="2026-03-31")
         payload = {"metric_THROMBOLYSIS": SimpleNamespace(kpi_group=[kpi], labels=["no", "yes"])}
         series = _map(payload, "percent", add_time_period_labels=True)
         self.assertEqual(len(series), 1)
         self.assertEqual(series[0].data[0].y, 70.0)
 
-    def test_grouped_row_uses_first_backend_percent(self) -> None:
-        # One quarter of an Angels Awards metric: the first percent is the "yes" share.
-        kpi = _kpi(case_count=[80, 20], percents=[80.0, 20.0], cohort_size=100)
+    def test_grouped_row_shares_the_yes_among_the_answers(self) -> None:
+        # One quarter of an Angels Awards metric, 10 of 110 cases without an answer.
+        kpi = _kpi(case_count=[80, 20], percents=[72.7, 18.2], cohort_size=110, normalized_cohort_size=[100])
         kpi.time_period = SimpleNamespace(start_date="2026-01-01", end_date="2026-03-31")
         payload = {"metric_AA_DTN_LE60": SimpleNamespace(kpi_group=[kpi], labels=["yes", "no"])}
         counts = _map(payload, "count", add_time_period_labels=True)
@@ -79,7 +81,7 @@ class PercentSeriesMappingTests(unittest.TestCase):
     def test_aa_default_selects_yes_by_label_not_category_order(self) -> None:
         payload = {
             "metric_AA_DTN_LE60": SimpleNamespace(
-                kpi_group=[_kpi(case_count=[20, 80], percents=[20.0, 80.0], cohort_size=100)],
+                kpi_group=[_kpi(case_count=[20, 80], percents=[20.0, 80.0], cohort_size=100, normalized_cohort_size=[100])],
                 labels=["no", "yes"],
             )
         }
@@ -93,7 +95,7 @@ class PercentSeriesMappingTests(unittest.TestCase):
     def test_aa_category_detail_includes_yes_and_no(self) -> None:
         payload = {
             "metric_AA_DTN_LE60": SimpleNamespace(
-                kpi_group=[_kpi(case_count=[80, 20], percents=[80.0, 20.0], cohort_size=100)],
+                kpi_group=[_kpi(case_count=[80, 20], percents=[80.0, 20.0], cohort_size=100, normalized_cohort_size=[100])],
                 labels=["yes", "no"],
             )
         }
@@ -103,9 +105,9 @@ class PercentSeriesMappingTests(unittest.TestCase):
         self.assertEqual([(point.x, point.y) for point in series[0].data], [("yes", 80.0), ("no", 20.0)])
 
     def test_aa_grouped_category_detail_creates_yes_and_no_series(self) -> None:
-        first = _kpi(case_count=[80, 20], percents=[80.0, 20.0], cohort_size=100)
+        first = _kpi(case_count=[80, 20], percents=[80.0, 20.0], cohort_size=100, normalized_cohort_size=[100])
         first.time_period = SimpleNamespace(start_date="2026-01-01", end_date="2026-03-31")
-        second = _kpi(case_count=[60, 40], percents=[60.0, 40.0], cohort_size=100)
+        second = _kpi(case_count=[60, 40], percents=[60.0, 40.0], cohort_size=100, normalized_cohort_size=[100])
         second.time_period = SimpleNamespace(start_date="2026-04-01", end_date="2026-06-30")
         payload = {"metric_AA_DTN_LE60": SimpleNamespace(kpi_group=[first, second], labels=["yes", "no"])}
 
@@ -123,7 +125,7 @@ class PercentSeriesMappingTests(unittest.TestCase):
         self.assertEqual([point.y for item in no_series for point in item.data], [20.0, 40.0])
 
     def test_aa_grouped_empty_time_bucket_maps_missing_categories(self) -> None:
-        populated = _kpi(case_count=[80, 20], percents=[80.0, 20.0], cohort_size=100)
+        populated = _kpi(case_count=[80, 20], percents=[80.0, 20.0], cohort_size=100, normalized_cohort_size=[100])
         populated.time_period = SimpleNamespace(start_date="2026-01-01", end_date="2026-03-31")
         empty = _kpi(case_count=[])
         empty.time_period = SimpleNamespace(start_date="2026-04-01", end_date="2026-06-30")
@@ -139,11 +141,15 @@ class PercentSeriesMappingTests(unittest.TestCase):
 
         self.assertEqual([(point.x, point.y) for point in series[0].data], [("2026-Q1", 80.0), ("2026-Q2", None)])
 
-    def test_grouped_row_falls_back_to_count_over_cohort(self) -> None:
-        kpi = _kpi(case_count=[25], cohort_size=200)
+    def test_a_yes_no_metric_without_labels_counts_its_no_among_the_answers(self) -> None:
+        # 25 yes of 100 answers; 100 more cases have none and are neither yes nor no.
+        kpi = _kpi(case_count=[25], cohort_size=200, normalized_cohort_size=[100])
         kpi.time_period = SimpleNamespace(start_date="2026-01-01", end_date="2026-03-31")
         payload = {"metric_AA_DTN_LE60": SimpleNamespace(kpi_group=[kpi], labels=None)}
-        self.assertEqual(_map(payload, "percent", add_time_period_labels=True)[0].data[0].y, 12.5)
+        self.assertEqual(_map(payload, "percent", add_time_period_labels=True)[0].data[0].y, 25.0)
+        detail = {"AA_DTN_LE60": CategoryView(include_no=True)}
+        counts = _map(payload, "count", add_time_period_labels=True, category_views=detail)
+        self.assertEqual([series.data[0].y for series in counts], [25.0, 75.0])
 
 
 class PercentAxisAndModeTests(unittest.TestCase):

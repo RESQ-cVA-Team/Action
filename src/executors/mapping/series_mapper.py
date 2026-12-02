@@ -162,27 +162,33 @@ def _percent_values(percents: Optional[List[Any]], counts: List[Any]) -> List[fl
     return [float(c) / total * 100.0 if isinstance(c, (int, float)) else 0.0 for c in counts]
 
 
-def _has_empty_cohort(kpi1: Any) -> bool:
+def _has_no_answers(kpi1: Any) -> bool:
+    """A row without cases, or without a case with a recorded answer, has no share."""
     cohort = getattr(kpi1, "cohort_size", None)
-    return isinstance(cohort, (int, float)) and cohort == 0
+    return (isinstance(cohort, (int, float)) and cohort == 0) or _known_cases(kpi1) == 0
+
+
+def _known_cases(kpi1: Any, index: int = 0) -> Optional[int]:
+    """Cases with a recorded answer: one figure for the metric, or one per
+    option where a case can have several options."""
+    known = getattr(kpi1, "normalized_cohort_size", None) or []
+    if not known:
+        return None
+    return known[index] if len(known) > 1 and index < len(known) else known[0]
+
+
+def _share_of_known(count: float, known: Optional[int]) -> Optional[float]:
+    """A share out of the cases with a recorded answer; none without any."""
+    return count / float(known) * 100.0 if known else None
 
 
 def _first_percent(kpi1: Any) -> Optional[float]:
-    """Share of cases for one grouped row: the backend's first percent (the
-    first category, e.g. the yes of an Angels Awards metric), else the first
-    count over the cohort size. An empty cohort has no share."""
-    if _has_empty_cohort(kpi1):
-        return None
-    percents = getattr(kpi1, "percents", None)
-    if isinstance(percents, list):
-        for value in percents:
-            if isinstance(value, (int, float)):
-                return float(value)
+    """Share for one grouped row: its first category (e.g. the yes of an
+    Angels Awards metric) out of the cases with a recorded answer."""
     counts = getattr(kpi1, "case_count", None) or []
-    cohort = getattr(kpi1, "cohort_size", None)
-    if counts and isinstance(counts[0], (int, float)) and isinstance(cohort, (int, float)) and cohort > 0:
-        return float(counts[0]) / float(cohort) * 100.0
-    return None
+    if not counts or not isinstance(counts[0], (int, float)):
+        return None
+    return _share_of_known(float(counts[0]), _known_cases(kpi1))
 
 
 def _is_yes_no_metric(metric_code: str) -> bool:
@@ -210,21 +216,21 @@ def _combine_options(
     metric_code: str,
     labels: List[str],
     case_counts: List[Any],
-    cohort_size: Any,
+    known: Optional[int],
     combined: Sequence[str],
 ) -> tuple[List[str], List[Any]]:
     """The combined options as one category and every other option as a
     second: the first counts their cases together, the second the rest of the
-    cohort, so a share of the combined options is out of all cases."""
+    cases with a recorded answer."""
     keys = [get_enum_option_key(metric_code, label) for label in labels]
     missing = [key for key in combined if key not in keys]
     if missing:
         raise ValueError(f"Enum KPI payload for {metric_code} is missing the options {missing}.")
+    if known is None:
+        raise ValueError(f"Enum KPI payload for {metric_code} has no count of cases with a recorded answer.")
     chosen = sum(float(count) for key, count in zip(keys, case_counts) if key in combined and isinstance(count, (int, float)))
-    known = [float(count) for count in case_counts if isinstance(count, (int, float))]
-    total = float(cohort_size) if isinstance(cohort_size, (int, float)) else sum(known)
     name = ", ".join(get_enum_option_label(metric_code, key) or key for key in combined)
-    return [name, "other"], [chosen, max(0.0, total - chosen)]
+    return [name, "other"], [chosen, max(0.0, known - chosen)]
 
 
 def _category_value(
@@ -239,19 +245,8 @@ def _category_value(
     count = float(case_counts[index])
     if value_mode != "percent":
         return count
-    if _has_empty_cohort(kpi1):
-        return None
-
-    percents = getattr(kpi1, "percents", None)
-    if not derived_complement and isinstance(percents, list) and index < len(percents):
-        if isinstance(percents[index], (int, float)):
-            return float(percents[index])
-
-    cohort_size = getattr(kpi1, "cohort_size", None)
-    if isinstance(cohort_size, (int, float)) and cohort_size > 0:
-        return count / float(cohort_size) * 100.0
-
-    return _percent_values(None, case_counts)[index]
+    # A derived category (a yes/no metric's no, combined options) is out of all answers.
+    return _share_of_known(count, _known_cases(kpi1, 0 if derived_complement else index))
 
 
 def _first_case_count(kpi1: Any) -> Optional[float]:
@@ -307,12 +302,13 @@ def map_metrics_payload_to_series(
 
             if is_enum and not metric_labels:
                 metric_labels = get_enum_labels(metric_code)
-                if metric_labels and len(case_counts) == 1 and isinstance(kpi.kpi1.cohort_size, (int, float)):
-                    case_counts = [case_counts[0], kpi.kpi1.cohort_size - case_counts[0]]
+                known = _known_cases(kpi.kpi1)
+                if metric_labels and len(case_counts) == 1 and known is not None:
+                    case_counts = [case_counts[0], known - case_counts[0]]
                     derived_complement = True
 
             if is_enum and metric_labels and view.combined:
-                metric_labels, case_counts = _combine_options(metric_code, cast(List[str], metric_labels), case_counts, kpi.kpi1.cohort_size, view.combined)
+                metric_labels, case_counts = _combine_options(metric_code, cast(List[str], metric_labels), case_counts, _known_cases(kpi.kpi1), view.combined)
                 derived_complement = True
                 categories = [(0, metric_labels[0])]
             elif is_enum and metric_labels:
@@ -366,7 +362,7 @@ def map_metrics_payload_to_series(
                             value_mode,
                             derived_complement,
                         )
-                        if y_value is None and not _has_empty_cohort(kpi.kpi1) and not (add_time_period_labels and tp_start):
+                        if y_value is None and not _has_no_answers(kpi.kpi1) and not (add_time_period_labels and tp_start):
                             raise ValueError("Grouped Enum KPI row is missing the requested category value.")
 
                         name_parts: List[str] = []
@@ -415,14 +411,14 @@ def map_metrics_payload_to_series(
                 )
                 continue
 
-            if not metric_labels and not kpi.kpi1.d1 and len(case_counts) == 1 and kpi.kpi1.cohort_size is not None:
+            if not metric_labels and not kpi.kpi1.d1 and len(case_counts) == 1 and _known_cases(kpi.kpi1) is not None:
                 # Boolean-shaped Enum metric (e.g. WAKEUP_STROKE): backend returns a single
                 # caseCount (the "true"/first-category count) with no labels array. Fall back
                 # to the SSOT's own category labels and derive the complement count.
                 ssot_labels = get_enum_labels(metric_code)
                 if ssot_labels and len(ssot_labels) >= 2:
                     metric_labels = ssot_labels[:2]
-                    case_counts = [case_counts[0], kpi.kpi1.cohort_size - case_counts[0]]
+                    case_counts = [case_counts[0], cast(int, _known_cases(kpi.kpi1)) - case_counts[0]]
                     derived_complement = True
 
             if not kpi.kpi1.d1 and not metric_labels:
@@ -478,11 +474,10 @@ def map_metrics_payload_to_series(
                         for category_index, category_label in categories
                     ]
                 elif value_mode == "percent":
-                    # A boolean-shaped payload carries one backend percent and a
-                    # complement count derived above, so share it out of the counts.
-                    backend_percents = None if derived_complement else getattr(kpi.kpi1, "percents", None)
-                    category_values = _percent_values(backend_percents, category_values)
-                    points = [ChartPoint(x=label, y=float(count)) for label, count in zip(cast(List[str], metric_labels), category_values)]
+                    points = [
+                        ChartPoint(x=label, y=_category_value(kpi.kpi1, case_counts, index, value_mode, derived_complement))
+                        for index, label in enumerate(cast(List[str], metric_labels))
+                    ]
                 else:
                     points = [ChartPoint(x=label, y=float(count)) for label, count in zip(cast(List[str], metric_labels), category_values)]
 

@@ -1,11 +1,19 @@
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel
 
 from .analytics import StatisticalTestResult
 from .charts.union import ChartDTO
 from .value import ValueResult
+
+
+class Notice(BaseModel):
+    """A note to the user about the answer: a locale key and its parameters,
+    written in the user's language when it is sent."""
+
+    key: str
+    params: Dict[str, str] = {}
 
 
 class VisualizationResponse(BaseModel):
@@ -17,5 +25,5 @@ class VisualizationResponse(BaseModel):
     charts: List[ChartDTO] = []
     stats: List[StatisticalTestResult] = []
     values: List[ValueResult] = []
-    warnings: List[str] = []
+    warnings: List[Notice] = []
     timestamp: Optional[datetime] = None

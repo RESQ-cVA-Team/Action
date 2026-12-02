@@ -23,6 +23,7 @@ from src.actions.guided_visualization_validation import (
 )
 from src.actions.helpers.visualization import (
     format_execution_summary,
+    note_messages,
     pretty_print_graphql_query,
     serialize_plan_for_frontend,
 )
@@ -166,11 +167,8 @@ class ActionGuidedGenerateVisualization(Action):  # pyright: ignore
                 visualization_payload = visualization.model_dump(mode="json")
                 dispatcher.utter_message(json_message=visualization_payload)
 
-                warnings_any = visualization_payload.get("warnings")
-                if isinstance(warnings_any, list):
-                    for warning in cast(List[object], warnings_any):
-                        if isinstance(warning, str) and warning.strip():
-                            dispatcher.utter_message(text=f"Note: {warning.strip()}")
+                for note in note_messages(visualization.warnings, language):
+                    dispatcher.utter_message(text=note)
 
                 for description in await describe_charts(visualization.charts, language):
                     dispatcher.utter_message(text=description)

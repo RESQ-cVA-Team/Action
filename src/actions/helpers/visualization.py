@@ -10,12 +10,14 @@ from typing import (
     Mapping,
     Optional,
     Protocol,
+    Sequence,
     Tuple,
     cast,
     runtime_checkable,
 )
 
 from src.actions.i18n import translate
+from src.domain.dto.response import Notice
 from src.shared.ssot_loader import get_metric_text_lookup, normalize_metric_text_key, resolve_chart_type, resolve_sex, resolve_stroke_type
 
 logger = logging.getLogger(__name__)
@@ -778,6 +780,14 @@ def serialize_plan_for_frontend(plan: Any) -> Dict[str, Any]:
         out_payload["values"] = values
 
     return out_payload
+
+
+def note_messages(notices: Sequence[Notice], language: Optional[str]) -> List[str]:
+    """The notes about an answer, each as a chat message in the user's language."""
+    return [
+        translate("action.notes.prefix", language=language, params={"text": translate(notice.key, language=language, params=notice.params)})
+        for notice in notices
+    ]
 
 
 def format_execution_summary(
