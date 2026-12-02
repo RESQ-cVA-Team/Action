@@ -12,7 +12,7 @@ CT = CategoryView(combined=("ct", "ct_cta", "ct_cta_perfusion"))
 
 def _kpi(time_period=None):
     return SimpleNamespace(
-        kpi1=SimpleNamespace(median=None, mean=None, case_count=list(COUNTS), d1=None, cohort_size=40, percents=None),
+        kpi1=SimpleNamespace(median=None, mean=None, case_count=list(COUNTS), d1=None, cohort_size=50, normalized_cohort_size=[40], percents=None),
         grouped_by=None,
         time_period=time_period,
         data_origin=None,
@@ -31,7 +31,8 @@ def _map(kpi, value_mode, **kwargs):
 
 
 class CombinedOptionsTests(unittest.TestCase):
-    def test_a_share_over_time_counts_the_options_together_out_of_all_cases(self) -> None:
+    def test_a_share_over_time_counts_the_options_together_out_of_the_answers(self) -> None:
+        # 10 of the 50 cases have no recorded imaging type and count in neither group.
         kpi = _kpi(SimpleNamespace(start_date="2026-01-01", end_date="2026-03-31"))
         series = _map(kpi, "percent", add_time_period_labels=True, category_views={"IMAGING_TYPE": CT})
         self.assertEqual(len(series), 1)

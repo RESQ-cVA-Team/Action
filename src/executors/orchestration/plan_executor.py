@@ -25,7 +25,7 @@ from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTest
 from src.executors.graphql.client import GraphQLProxyClient
 from src.executors.mapping.chart_builder import build_chart_dto, format_filter_text, trim_numeric_chart_zero_tails
 from src.executors.mapping.filter_mapper import to_gql_filter
-from src.executors.mapping.series_mapper import merge_series_by_name
+from src.executors.mapping.series_mapper import merge_series_by_name, metric_label_from_alias
 from src.executors.mapping.summary_builder import (
     make_execution_summary,
 )
@@ -1022,6 +1022,34 @@ def _request_scope_label(spec: RequestSpec) -> str:
     return "one requested scope"
 
 
+def _known_and_unanswered(kpi1: Any) -> tuple[Optional[int], int]:
+    """Cases with a recorded answer and cases without one, for a metric that
+    counts each case once; a Numeric metric's cases all have a value."""
+    known = getattr(kpi1, "normalized_cohort_size", None) or []
+    cohort = getattr(kpi1, "cohort_size", None)
+    if len(known) != 1 or not isinstance(cohort, int):
+        return cohort, 0
+    return known[0], cohort - known[0]
+
+
+def _unanswered_notices(request_results: List[RequestExecutionResult]) -> List[Notice]:
+    """For each metric and scope of a chart, the cases its counts and shares
+    leave out for lack of a recorded answer."""
+    tallies: Dict[tuple[str, str], List[int]] = {}
+    for result in request_results:
+        for alias, metric in (result.metrics_payload or {}).items():
+            for kpi in metric.kpi_group:
+                known, unanswered = _known_and_unanswered(kpi.kpi1)
+                tally = tallies.setdefault((metric_label_from_alias(alias), _request_scope_label(result.spec)), [0, 0])
+                tally[0] += unanswered
+                tally[1] += (known or 0) + unanswered
+    return [
+        Notice(key="action.notes.unanswered", params={"metric": metric, "scope": scope, "unanswered": str(unanswered), "total": str(total)})
+        for (metric, scope), (unanswered, total) in sorted(tallies.items())
+        if unanswered > 0
+    ]
+
+
 def _chart_value_mode(chart: Any) -> str:
     semantics = getattr(chart, "semantics", None)
     measure = getattr(semantics, "measure", None) if semantics is not None else None
@@ -1055,7 +1083,8 @@ def _primary_specs(
 
 async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: str) -> ValueResult:
     """A value is fetched as a chart over its one period; its number is that
-    period's single point and its patients the metric's cohort there."""
+    period's single point, its patients the cases with a recorded answer
+    there, and the cases without one are counted apart."""
     chart = value_chart(value)
     metric_requests, _, metric_data_origins, metric_scope_labels = build_metric_requests(plan_chart=chart)
     (batch,) = compile_chart_grouping(chart).batches
@@ -1074,14 +1103,15 @@ async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: 
         raise _to_execution_error(request_failures or ["no_data"], trace_id=trace_id)
     if len(points) != 1:
         raise ValueError(f"A value's request returned {len(points)} points instead of one.")
-    cohorts = [kpi.kpi1.cohort_size for result in results for metric in (result.metrics_payload or {}).values() for kpi in metric.kpi_group if kpi.kpi1 is not None]
+    counted = [_known_and_unanswered(kpi.kpi1) for result in results for metric in (result.metrics_payload or {}).values() for kpi in metric.kpi_group if kpi.kpi1 is not None]
     start, end = value_period(value)
     filters = format_filter_text(value.filters, include_date=False)
     return ValueResult(
         metric=ChartMetric(metric=value.metric, categories=list(value.categories or [])),
         statistic=value.measure.type,
         value=points[0].y,
-        patients=cohorts[0] if cohorts else None,
+        patients=counted[0][0] if counted else None,
+        unanswered=counted[0][1] if counted else 0,
         start_date=start,
         end_date=end,
         scope=specs[0].scope_label,
@@ -1354,6 +1384,7 @@ async def execute_plan_async(
             if empty_scope_labels:
                 missing_labels = ", ".join(sorted(set(empty_scope_labels)))
                 request_warnings.append(Notice(key="action.notes.no_data", params={"labels": missing_labels}))
+            request_warnings.extend(_unanswered_notices(request_results))
 
             for warning_msg in request_warnings:
                 if warning_msg not in response.warnings:

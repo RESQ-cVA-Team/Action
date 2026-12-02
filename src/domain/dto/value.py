@@ -13,8 +13,10 @@ class ValueResult(BaseModel):
     statistic: str
     # None when the period has no cases.
     value: Optional[float] = None
-    # The metric's cohort in the period: the cases the number is computed over.
+    # The cases in the period with a recorded answer: what the number is computed over.
     patients: Optional[int] = None
+    # The cases in the period without a recorded answer, left out of the number.
+    unanswered: int = 0
     start_date: str
     end_date: str
     scope: Optional[str] = None

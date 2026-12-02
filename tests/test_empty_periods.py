@@ -73,6 +73,7 @@ class EmptyCohortShareTests(unittest.TestCase):
         def aa(start, end, count, cohort, percents):
             kpi = _period(start, end, case_count=[count])
             kpi.kpi1.cohort_size = cohort
+            kpi.kpi1.normalized_cohort_size = [cohort]
             kpi.kpi1.percents = percents
             return kpi
 
