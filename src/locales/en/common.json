@@ -89,7 +89,8 @@
       "parts_left_out": "Some of the data for {label} could not be used: {omitted} of {total} parts are missing.",
       "service_errors": "The data service reported errors for {label}, so part of it may be missing.",
       "no_usable_data": "No usable data came back for {label}.",
-      "unanswered": "{metric}, {scope}: {unanswered} of {total} cases have no recorded answer and are not counted."
+      "unanswered": "{metric}, {scope}: {unanswered} of {total} cases have no recorded answer and are not counted.",
+      "options_overlap": "{metric}: a case can have several options, so they are not counted together and their shares don't add up to 100 %."
     }
   }
 }

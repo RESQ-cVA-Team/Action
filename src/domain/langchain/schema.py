@@ -21,7 +21,7 @@ from src.domain.graphql.ssot_enums import (
 from src.domain.graphql.ssot_enums import (
     Operator as OperatorType,
 )
-from src.shared.ssot_loader import get_enum_options, get_metric_data_type, resolve_metric
+from src.shared.ssot_loader import get_enum_options, get_metric_data_type, is_multiple_choice, resolve_metric
 
 
 def _deep_freeze(value: Any) -> Any:
@@ -859,6 +859,8 @@ class MetricSpec(BaseModel):
             return self
         if self.include_category_detail:
             raise ValueError("Set either categories or includeCategoryDetail on a metric, not both.")
+        if len(chosen) > 1 and is_multiple_choice(self.metric):
+            raise ValueError(f"A case can have several {self.metric} options, so {chosen} can't be counted together: give each option its own metric entry with that one category.")
         self.categories = chosen
         return self
 

@@ -50,7 +50,10 @@ from src.executors.planning.request_plan import (
 from src.executors.planning.value_plan import value_chart, value_period
 from src.executors.transport.request_runner import run_graphql_request
 from src.shared.ssot_loader import (
+    get_enum_options,
+    get_metric_display_name,
     get_statistics_metric_enum_map,
+    is_multiple_choice,
     resolve_groupby_canonical,
 )
 from src.util import env as env_util
@@ -1050,6 +1053,21 @@ def _unanswered_notices(request_results: List[RequestExecutionResult]) -> List[N
     ]
 
 
+def _overlapping_options_notices(plan: AnalysisPlan) -> List[Notice]:
+    """A metric whose cases can have several options, shown with more than
+    one of them in a chart or among the values: they are not counted
+    together and their shares don't add up."""
+    groups = [list(chart.metrics) for chart in plan.charts or []] + [list(plan.values or [])]
+    overlapping: set[str] = set()
+    for entries in groups:
+        shown: Dict[str, int] = {}
+        for entry in entries:
+            if is_multiple_choice(entry.metric):
+                shown[entry.metric] = shown.get(entry.metric, 0) + len(entry.categories or get_enum_options(entry.metric))
+        overlapping.update(code for code, count in shown.items() if count > 1)
+    return [Notice(key="action.notes.options_overlap", params={"metric": get_metric_display_name(code)}) for code in sorted(overlapping)]
+
+
 def _chart_value_mode(chart: Any) -> str:
     semantics = getattr(chart, "semantics", None)
     measure = getattr(semantics, "measure", None) if semantics is not None else None
@@ -1290,6 +1308,7 @@ async def execute_plan_async(
     _validate_statistical_tests_readiness(plan=plan, trace_id=trace_id_resolved)
 
     plan_charts = coalesce(plan.charts, [])
+    response.warnings.extend(_overlapping_options_notices(plan))
     for plan_chart in plan_charts:
         dropped_splits = _sanitize_chart_semantics_for_execution(plan_chart, trace_id=trace_id_resolved)
         if dropped_splits > 0:

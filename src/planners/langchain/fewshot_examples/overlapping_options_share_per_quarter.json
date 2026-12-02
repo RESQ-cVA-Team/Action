@@ -1,0 +1,44 @@
+{
+  "user_utterance": "Line chart of the share of patients with hypertension and of patients with diabetes per quarter",
+  "entities_detected": {
+    "chart_type": [
+      "LINE"
+    ],
+    "metric": [
+      "RISK_FACTORS_TYPE"
+    ],
+    "group_by": [
+      "QUARTER"
+    ]
+  },
+  "assistant": {
+    "charts": [
+      {
+        "chart_type": "LINE",
+        "semantics": {
+          "intent": "TREND",
+          "measure": {
+            "type": "RATE"
+          },
+          "time": {
+            "grain": "QUARTER"
+          }
+        },
+        "metrics": [
+          {
+            "metric": "RISK_FACTORS_TYPE",
+            "categories": [
+              "risk_hypertension"
+            ]
+          },
+          {
+            "metric": "RISK_FACTORS_TYPE",
+            "categories": [
+              "risk_diabetes"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
