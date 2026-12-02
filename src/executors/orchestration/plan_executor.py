@@ -1060,11 +1060,11 @@ def _overlapping_options_notices(plan: AnalysisPlan) -> List[Notice]:
     groups = [list(chart.metrics) for chart in plan.charts or []] + [list(plan.values or [])]
     overlapping: set[str] = set()
     for entries in groups:
-        shown: Dict[str, int] = {}
+        shown: Dict[str, set[str]] = {}
         for entry in entries:
             if is_multiple_choice(entry.metric):
-                shown[entry.metric] = shown.get(entry.metric, 0) + len(entry.categories or get_enum_options(entry.metric))
-        overlapping.update(code for code, count in shown.items() if count > 1)
+                shown.setdefault(entry.metric, set()).update(entry.categories or get_enum_options(entry.metric))
+        overlapping.update(code for code, options in shown.items() if len(options) > 1)
     return [Notice(key="action.notes.options_overlap", params={"metric": get_metric_display_name(code)}) for code in sorted(overlapping)]
 
 
