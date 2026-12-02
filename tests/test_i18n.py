@@ -1,4 +1,5 @@
 import importlib.util
+import string
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -43,13 +44,24 @@ class I18nTests(unittest.TestCase):
 
         self.assertEqual(resolve_language_from_tracker(tracker), "el")
 
-    def test_metric_choice_clarify_key_exists_in_all_supported_catalogs(self) -> None:
-        key = "action.visualization.metric_choice_clarify"
+    def test_every_catalog_has_the_keys_and_placeholders_of_english(self) -> None:
+        def flat(node: dict, prefix: str = "") -> dict:
+            out: dict = {}
+            for name, value in node.items():
+                key = f"{prefix}.{name}" if prefix else name
+                out.update(flat(value, key) if isinstance(value, dict) else {key: value})
+            return out
+
+        def placeholders(text: str) -> set:
+            return {field for _, field, _, _ in string.Formatter().parse(text) if field}
+
+        english = flat(i18n._load_catalog("en"))
         for language in i18n.SUPPORTED_LANGUAGES:
-            catalog = i18n._load_catalog(language)
-            value = i18n._lookup_catalog(catalog, key)
-            self.assertIsInstance(value, str)
-            self.assertTrue(value)
+            catalog = flat(i18n._load_catalog(language))
+            self.assertEqual(sorted(set(english) ^ set(catalog)), [], language)
+            for key, text in english.items():
+                self.assertTrue(catalog[key].strip(), f"{language} {key}")
+                self.assertEqual(placeholders(catalog[key]), placeholders(text), f"{language} {key}")
 
 
 if __name__ == "__main__":

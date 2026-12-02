@@ -21,7 +21,9 @@
       "next_metric_button": "Show {metric}",
       "next_metric_suggestion": "Would you like to see the same visualization for {metric}?",
       "show_answer_as_chart": "Show over time",
-      "no_answer_to_chart": "There is no number answer in this conversation to show as a chart."
+      "no_answer_to_chart": "There is no number answer in this conversation to show as a chart.",
+      "next_metric_button_clear": "Show {metric} (clear filters)",
+      "next_metric_payload_clear": "Update visualization to use {metric} with no filters"
     },
     "errors": {
       "visualization_timeout": "Visualization generation timed out. Please try again after a few minutes.",
@@ -75,6 +77,18 @@
       "stats_skipped_many": "{stats_skipped} statistical tests were skipped.",
       "stats_errors_one": "One statistical test couldn't be completed.",
       "stats_errors_many": "{stats_errors} statistical tests couldn't be completed."
+    },
+    "notes": {
+      "prefix": "Note: {text}",
+      "groupings_ignored": "A grouping you asked for isn't available, so the chart is not grouped by it.",
+      "not_loaded": "{labels} could not be loaded and is missing from the chart.",
+      "no_data": "There is no data for {labels}, so it is not in the chart.",
+      "empty_series_left_out": "{names} has no data in this range and is left out of the chart.",
+      "nothing_left": "There is no data for this chart in the period asked. Try a longer period or fewer filters.",
+      "request_rejected": "The data service rejected the request for {label}, so it is missing.",
+      "parts_left_out": "Some of the data for {label} could not be used: {omitted} of {total} parts are missing.",
+      "service_errors": "The data service reported errors for {label}, so part of it may be missing.",
+      "no_usable_data": "No usable data came back for {label}."
     }
   }
 }

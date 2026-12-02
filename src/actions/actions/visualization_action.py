@@ -15,6 +15,7 @@ from src.actions.helpers.visualization import (
     question_with_resolved_metrics,
     format_execution_summary,
     is_plan_only_request,
+    note_messages,
     pretty_print_graphql_query,
     resolve_override_language,
     serialize_plan_for_frontend,
@@ -134,35 +135,14 @@ def _emit_next_metric_followup(
 
     next_label = ssot_loader.get_metric_display_name(next_metric)
 
-    payload = translate(
-        "action.visualization.next_metric_payload",
-        language=language,
-        params={"metric": next_metric},
-    )
+    def text(key: str, metric: str) -> str:
+        return translate(key, language=language, params={"metric": metric})
+
     ctx.say(
-        text=translate(
-            "action.visualization.next_metric_suggestion",
-            language=language,
-            params={"metric": next_label},
-        ),
+        text=text("action.visualization.next_metric_suggestion", next_label),
         buttons=[
-            {  # New KPI, Same Filters
-                "title": translate(
-                    "action.visualization.next_metric_button",
-                    language=language,
-                    params={"metric": next_label},
-                ),
-                "payload": payload,
-            },
-            {  # New KPI, Clear Filters
-                "title": translate(
-                    "action.visualization.next_metric_button",
-                    language=language,
-                    params={"metric": next_label},
-                )
-                + " (clear filters)",
-                "payload": payload + " with no filters",
-            },
+            {"title": text("action.visualization.next_metric_button", next_label), "payload": text("action.visualization.next_metric_payload", next_metric)},
+            {"title": text("action.visualization.next_metric_button_clear", next_label), "payload": text("action.visualization.next_metric_payload_clear", next_metric)},
         ],
     )
 
@@ -1157,11 +1137,8 @@ class ActionOneShotGenerateVisualization(LongAction):
                 if visualization.charts or visualization.stats:
                     ctx.say(json_message=visualization_payload)
 
-                warnings_any = visualization_payload.get("warnings")
-                if isinstance(warnings_any, list):
-                    for warning in cast(List[object], warnings_any):
-                        if isinstance(warning, str) and warning.strip():
-                            ctx.say(text=f"Note: {warning.strip()}")
+                for note in note_messages(visualization.warnings, language):
+                    ctx.say(text=note)
 
                 completed_successfully = True
                 for description in await describe_charts(visualization.charts, language):

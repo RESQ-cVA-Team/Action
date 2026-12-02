@@ -10,6 +10,7 @@ os.environ.setdefault("RASA_PROXY_GRAPHQL_TARGET", "http://localhost/graphql")
 
 from src.domain.dto.analytics.statistical_test import StatisticalTestResult
 from src.domain.dto.charts.types import ChartPoint, ChartSeries
+from src.domain.dto.response import Notice
 from src.domain.graphql.request import DataOrigin, GraphQLQueryRequest, TimePeriod
 from src.domain.langchain.schema import (
     CohortSpec,
@@ -163,10 +164,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
             )
 
         self.assertEqual(response.trace_id, "trace-1")
-        self.assertIn(
-            "One or more requested grouping fields were invalid and were ignored. The chart was rendered without those groupings.",
-            response.warnings,
-        )
+        self.assertIn(Notice(key="action.notes.groupings_ignored"), response.warnings)
 
     def test_to_execution_error_messages_include_actionable_guidance(self) -> None:
         graphql_error = plan_executor._to_execution_error(["graphql_error"], trace_id="trace-1")
@@ -445,10 +443,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         self.assertEqual(len(response.charts), 1)
         self.assertEqual(len(response.charts[0].series), 1)
         self.assertEqual(response.charts[0].series[0].name, "DTN")
-        self.assertTrue(
-            any("Scope B" in warning for warning in response.warnings),
-            response.warnings,
-        )
+        self.assertIn(Notice(key="action.notes.no_data", params={"labels": "Scope B"}), response.warnings)
 
     def test_an_empty_category_of_a_scope_with_data_is_not_reported_as_a_missing_scope(self) -> None:
         # Live: "DTN split by sex" plotted man and woman for My Hospital, yet noted
@@ -459,7 +454,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         response = self._run_with_scope_results([man, other])
 
         self.assertEqual([series.name for series in response.charts[0].series], ["man"])
-        self.assertFalse(any("No data returned" in warning for warning in response.warnings), response.warnings)
+        self.assertFalse(any(notice.key == "action.notes.no_data" for notice in response.warnings), response.warnings)
 
     def test_a_request_that_failed_is_named_not_dropped_in_silence(self) -> None:
         # A split category that timed out, beside one with data, under the same scope.
@@ -467,12 +462,12 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         woman = self._scope_result(1, "woman", "My Hospital", [], failure="timeout")
         response = self._run_with_scope_results([man, woman])
         self.assertEqual([series.name for series in response.charts[0].series], ["man"])
-        self.assertIn("Could not load My Hospital - woman: it is missing from the chart.", response.warnings)
+        self.assertIn(Notice(key="action.notes.not_loaded", params={"labels": "My Hospital - woman"}), response.warnings)
         # A whole scope that failed is not called empty.
         other = self._scope_result(2, "B", "Scope B", [], failure="service_unavailable")
         response = self._run_with_scope_results([man, other])
-        self.assertIn("Could not load Scope B - B: it is missing from the chart.", response.warnings)
-        self.assertFalse(any("No data returned" in warning for warning in response.warnings), response.warnings)
+        self.assertIn(Notice(key="action.notes.not_loaded", params={"labels": "Scope B - B"}), response.warnings)
+        self.assertFalse(any(notice.key == "action.notes.no_data" for notice in response.warnings), response.warnings)
 
     def test_execute_plan_async_fails_when_every_scope_returns_no_data(self) -> None:
         chart = AnalysisPlan(
@@ -697,7 +692,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
 
         self.assertEqual(len(response.charts), 1)
         self.assertEqual(response.charts[0].type.value, "LINE")
-        self.assertTrue(any("chart was omitted" in warning for warning in response.warnings), response.warnings)
+        self.assertIn(Notice(key="action.notes.nothing_left"), response.warnings)
 
     def test_periods_as_cohorts_get_their_own_time_periods(self) -> None:
         def period(start: str, end: str) -> AndFilter:

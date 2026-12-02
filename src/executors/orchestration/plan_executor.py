@@ -10,7 +10,7 @@ from uuid import uuid4
 from src.domain.dto.analytics import StatisticalTestResult
 from src.domain.dto.charts.types import ChartMetric, ChartSeries
 from src.domain.dto.execution_summary import ExecutionBatchSummary, ExecutionSummary
-from src.domain.dto.response import VisualizationResponse
+from src.domain.dto.response import Notice, VisualizationResponse
 from src.domain.dto.value import ValueResult
 from src.domain.graphql.request import BooleanFilter as GQLBooleanFilter
 from src.domain.graphql.request import DataOrigin, MetricRequest
@@ -1092,7 +1092,7 @@ async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: 
 async def _execute_request_spec(
     spec: RequestSpec,
     request_failures: List[str],
-    request_warnings: List[str],
+    request_warnings: List[Notice],
     context: ExecutionContext,
     trace_id: str,
 ) -> RequestExecutionResult:
@@ -1125,7 +1125,7 @@ async def _execute_request_spec(
 async def _execute_specs_concurrent(
     specs: List[RequestSpec],
     request_failures: List[str],
-    request_warnings: List[str],
+    request_warnings: List[Notice],
     context: ExecutionContext,
     trace_id: str,
     total_requests: int,
@@ -1162,7 +1162,7 @@ async def _execute_specs_concurrent(
 async def _execute_specs_sequential(
     specs: List[RequestSpec],
     request_failures: List[str],
-    request_warnings: List[str],
+    request_warnings: List[Notice],
     context: ExecutionContext,
     trace_id: str,
     total_requests: int,
@@ -1263,9 +1263,9 @@ async def execute_plan_async(
     for plan_chart in plan_charts:
         dropped_splits = _sanitize_chart_semantics_for_execution(plan_chart, trace_id=trace_id_resolved)
         if dropped_splits > 0:
-            warning_text = "One or more requested grouping fields were invalid and were ignored. The chart was rendered without those groupings."
-            if warning_text not in response.warnings:
-                response.warnings.append(warning_text)
+            notice = Notice(key="action.notes.groupings_ignored")
+            if notice not in response.warnings:
+                response.warnings.append(notice)
 
     try:
         estimated_queries = estimate_query_count_for_plan(plan)
@@ -1314,7 +1314,7 @@ async def execute_plan_async(
 
         for batch in compiled_grouping.batches:
             request_failures: List[str] = []
-            request_warnings: List[str] = []
+            request_warnings: List[Notice] = []
             primary_specs = _primary_specs(planChart, batch, metric_requests, metric_data_origins, metric_scope_labels)
             total_requests = max(1, len(primary_specs))
             actual_queries += total_requests
@@ -1344,7 +1344,7 @@ async def execute_plan_async(
             # is empty.
             failed_labels = sorted({_request_label(result.spec) for result in request_results if result.failure})
             if failed_labels and all_series:
-                request_warnings.append(f"Could not load {', '.join(failed_labels)}: it is missing from the chart.")
+                request_warnings.append(Notice(key="action.notes.not_loaded", params={"labels": ", ".join(failed_labels)}))
             scopes_with_data = {_request_scope_label(result.spec) for result in request_results if result.series or result.failure}
             empty_scope_labels = [
                 label
@@ -1353,7 +1353,7 @@ async def execute_plan_async(
             ]
             if empty_scope_labels:
                 missing_labels = ", ".join(sorted(set(empty_scope_labels)))
-                request_warnings.append(f"No data returned for: {missing_labels}. This scope was omitted from the chart.")
+                request_warnings.append(Notice(key="action.notes.no_data", params={"labels": missing_labels}))
 
             for warning_msg in request_warnings:
                 if warning_msg not in response.warnings:
@@ -1366,7 +1366,7 @@ async def execute_plan_async(
                                 "operation": "execute_plan_async",
                                 "outcome": "degraded",
                                 "chart_type": planChart.chart_type or "Chart",
-                                "warning_text": warning_msg,
+                                "warning_key": warning_msg.key,
                             }
                         },
                     )
@@ -1404,16 +1404,14 @@ async def execute_plan_async(
 
             if trim_result.dropped_series_names:
                 dropped_series = ", ".join(sorted(set(trim_result.dropped_series_names)))
-                warning_text = f"Zero-edge trimming removed empty series for {planChart.chart_type or 'chart'}: {dropped_series}."
-                if warning_text not in response.warnings:
-                    response.warnings.append(warning_text)
+                notice = Notice(key="action.notes.empty_series_left_out", params={"names": dropped_series})
+                if notice not in response.warnings:
+                    response.warnings.append(notice)
 
             if not all_series:
-                warning_text = (
-                    f"No data remained for {planChart.chart_type or 'chart'} after trimming leading and trailing zero tails; the chart was omitted. Try a wider date range or different filters."
-                )
-                if warning_text not in response.warnings:
-                    response.warnings.append(warning_text)
+                notice = Notice(key="action.notes.nothing_left")
+                if notice not in response.warnings:
+                    response.warnings.append(notice)
                 continue
 
             vis_chart = build_chart_dto(
