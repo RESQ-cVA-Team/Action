@@ -12,6 +12,7 @@ from src.executors.orchestration import plan_executor
 from src.executors.planning.value_plan import value_chart, value_period
 from src.planners.langchain import value_answer
 from src.planners.langchain.pipeline import _assert_value_dates_are_stated, _plain_plan_mismatch
+from src.shared.ssot_loader import get_metric_data_type, get_metric_metadata, get_metric_unit
 
 
 _MY_HOSPITAL = {"providerId": [279]}
@@ -119,6 +120,12 @@ class ValueAnswerTests(unittest.TestCase):
         self.assertEqual(value_answer.period_label("2025-01-01", "2025-12-31"), "2025")
         self.assertEqual(value_answer.period_label("2026-01-01", "2026-03-31"), "2026-Q1")
         self.assertEqual(value_answer.period_label("2025-12-01", "2026-11-17"), "2025-12-01 – 2026-11-17")
+
+    def test_every_ssot_unit_is_written_with_the_value(self) -> None:
+        units = {get_metric_unit(code) for code in get_metric_metadata() if get_metric_data_type(code) == "Numeric"}
+        self.assertEqual(units - set(value_answer._UNITS), {"score", "count"})
+        glucose = self._result(metric=ChartMetric(metric="GLUCOSE"), value=11.56)
+        self.assertEqual((value_answer.value_facts(glucose, "en")["unit"], value_answer.value_facts(glucose, "cs")["unit"]), ("mmol/L", "mmol/l"))
 
     def test_a_sentence_keeps_the_value_and_adds_no_number(self) -> None:
         facts = value_answer.value_facts(self._result(), "en")
