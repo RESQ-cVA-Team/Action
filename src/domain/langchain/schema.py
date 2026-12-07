@@ -442,6 +442,12 @@ class TimeRange(BaseModel):
             raise ValueError(f"{v} is not a valid ISO 8601 date or datetime string.")
         return v
 
+    @model_validator(mode="after")
+    def validate_order(self) -> "TimeRange":
+        if datetime.fromisoformat(self.start_date).date() > datetime.fromisoformat(self.end_date).date():
+            raise ValueError(f"TimeRange starts after it ends: {self.start_date} > {self.end_date}")
+        return self
+
 
 class GroupByTime(HashableBaseModel):
     """Grouping by time buckets.
@@ -596,14 +602,7 @@ class TimeSemanticsSpec(BaseModel):
 
     @field_validator("periods")
     def validate_periods(cls, v: Optional[List[TimeRange]]) -> Optional[List[TimeRange]]:
-        if v is None:
-            return v
-        if not v:
-            return None
-        for period in v:
-            if period.start_date > period.end_date:
-                raise ValueError(f"time.periods entry has start_date after end_date: {period.start_date} > {period.end_date}")
-        return v
+        return v or None
 
     @field_validator("grain")
     def validate_grain(cls, v: Optional[str]) -> Optional[str]:
@@ -1056,8 +1055,6 @@ class ValueSpec(MetricSpec):
             raise ValueError("A value counts one group of options; includeCategoryDetail does not apply.")
         if _has_date_filter(self.filters):
             raise ValueError("A value's dates go in period, not in a DateFilter.")
-        if isinstance(self.period, TimeRange) and self.period.start_date > self.period.end_date:
-            raise ValueError(f"period starts after it ends: {self.period.start_date} > {self.period.end_date}")
         return self
 
     def metric_spec(self) -> MetricSpec:
