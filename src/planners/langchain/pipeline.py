@@ -231,6 +231,25 @@ def _assert_value_dates_are_stated(plan: AnalysisPlan, question: str) -> None:
             )
 
 
+def _assert_value_range_is_stated(plan: AnalysisPlan, question: str) -> None:
+    """A chart's value range and bins come from the question: each bound and
+    bin number is one it states ("up to 180" is 0 to 180)."""
+    stated = {float(number.replace(",", ".")) for number in re.findall(r"\d+(?:[.,]\d+)?", question or "")}
+    for idx, chart in enumerate(plan.charts or []):
+        resolution = chart.numeric_resolution
+        if resolution is None:
+            continue
+        domain, bucketing = resolution.value_domain, resolution.bucketing
+        numbers = [domain.upper_bound, None if domain.lower_bound == 0 else domain.lower_bound] if domain else []
+        numbers += [bucketing.bucket_count, bucketing.bucket_size] if bucketing else []
+        unstated = sorted({number for number in numbers if number is not None and float(number) not in stated})
+        if unstated:
+            raise ValueError(
+                f"Invalid AnalysisPlan: charts[{idx}].numericResolution uses {', '.join(str(number) for number in unstated)}, which the question does not state. "
+                "Set a valueDomain or bucketing only for a range or bins the user gives; leave numericResolution out otherwise."
+            )
+
+
 def planner_schema(model: Type[Any]) -> str:
     """The plan's JSON schema, one line per object: fields in nesting order,
     `?` on optional ones, allowed values as A|B, a field's x-planner-type in
@@ -627,6 +646,7 @@ def generate_analysis_plan(
                 _assert_required_semantics(plan)
                 _assert_no_redundant_date_encoding(plan)
                 _assert_value_dates_are_stated(plan, question)
+                _assert_value_range_is_stated(plan, question)
                 _assert_categories_are_the_options_named(plan, options_named(question, entities, language))
                 if plan.values or _is_plain_request(question, entities):
                     mismatch = _plain_plan_mismatch(entities, plan)
