@@ -14,7 +14,6 @@ from src.domain.dto.response import Notice, VisualizationResponse
 from src.domain.dto.value import ValueResult
 from src.domain.graphql.request import BooleanFilter as GQLBooleanFilter
 from src.domain.graphql.request import DataOrigin, MetricRequest
-from src.domain.graphql.request import DateFilter as GQLDateFilter
 from src.domain.graphql.request import IntegerFilter as GQLIntegerFilter
 from src.domain.graphql.request import LogicalFilter as GQLLogicalFilter
 from src.domain.graphql.request import SexFilter as GQLSexFilter
@@ -47,6 +46,7 @@ from src.executors.planning.request_plan import (
     RequestSpec,
     build_primary_request_specs,
 )
+from src.executors.planning.time_buckets import window_dates
 from src.executors.planning.value_plan import value_chart, value_period
 from src.executors.transport.request_runner import run_graphql_request
 from src.shared.ssot_loader import (
@@ -129,36 +129,6 @@ def _mapping_to_dict(value: Any) -> Dict[str, Any]:
     return result
 
 
-def _collect_date_bounds(
-    filter_obj: Optional[Any],
-) -> tuple[Optional[str], Optional[str]]:
-    if filter_obj is None:
-        return None, None
-
-    min_start: Optional[str] = None
-    max_end: Optional[str] = None
-
-    def visit(node: Any) -> None:
-        nonlocal min_start, max_end
-        if isinstance(node, GQLLogicalFilter):
-            for child in node.children:
-                visit(child)
-            return
-        if isinstance(node, GQLDateFilter) and node.property == "DISCHARGE_DATE":
-            op = node.operator.value
-            val = node.value
-            if op in ("GE", "GT"):
-                if min_start is None or val < min_start:
-                    min_start = val
-            if op in ("LE", "LT"):
-                if max_end is None or val > max_end:
-                    max_end = val
-
-    visit(filter_obj)
-    return min_start, max_end
-
-
-# Adaptation layer for GraphQL filter objects to the statistical test payload format. This is necessary because the GraphQL API expects a specific structure for filters.
 def _serialize_case_filter_input(filter_obj: Optional[Any]) -> Optional[Dict[str, Any]]:
     if filter_obj is None:
         return None
@@ -221,17 +191,6 @@ def _serialize_case_filter_input(filter_obj: Optional[Any]) -> Optional[Dict[str
             }
         }
 
-    if isinstance(filter_obj, GQLDateFilter):
-        return {
-            "leaf": {
-                "dateCaseFilter": {
-                    "property": filter_obj.property,
-                    "operator": filter_obj.operator.value,
-                    "value": filter_obj.value,
-                }
-            }
-        }
-
     raise VisualizationExecutionError(
         user_message=("I could not run the statistical test because one of the cohort filters has an unsupported format. Please refine the request and try again."),
         reason="invalid_statistical_filter",
@@ -239,14 +198,15 @@ def _serialize_case_filter_input(filter_obj: Optional[Any]) -> Optional[Dict[str
     )
 
 
-def _cohort_filters(metric: Optional[Any]) -> Optional[Dict[str, Any]]:
+def _cohort_filters(metric: Optional[Any]) -> tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     filters = getattr(metric, "filters", None)
-    return filters.model_dump(exclude_none=True) if filters is not None else None
+    period = getattr(metric, "period", None)
+    return (filters.model_dump(exclude_none=True) if filters is not None else None, period.model_dump() if period is not None else None)
 
 
 def _has_distinct_metric_cohorts(metric_a: Optional[Any], metric_b: Optional[Any]) -> bool:
     """Whether two resolved test entries query different data: different data
-    origins, or different patients by their filters. Scopes that resolve alike
+    origins, or different patients by their filters or periods. Scopes that resolve alike
     and labels name the same data."""
     origin_a = getattr(metric_a, "data_origin", None)
     origin_b = getattr(metric_b, "data_origin", None)
@@ -263,11 +223,13 @@ def _cohort_case_filter(base_filter: Optional[Any], metric: Optional[Any]) -> Op
     return create_and_filter(base_filter, own)
 
 
-def _cohort_time_period(case_filter: Optional[Any]) -> Dict[str, str]:
-    """The cohort's dates, or the default window a chart without dates gets."""
-    start, end = _collect_date_bounds(case_filter)
-    if start is None or end is None:
+def _cohort_time_period(test: StatisticalTestSpec, metric: Optional[Any]) -> Dict[str, str]:
+    """The cohort's own period, else the test's, else the default range a chart without one gets."""
+    period = getattr(metric, "period", None) or test.period
+    if period is None:
         start, end = default_time_bounds()
+    else:
+        start, end = (day.isoformat() for day in window_dates(period))
     return {"startDate": start, "endDate": end}
 
 
@@ -276,9 +238,9 @@ def _cohort_label(metric: Optional[Any], fallback: str) -> str:
     scope = getattr(metric, "origin_scope", None)
     scope_label = scope.label.strip() if scope is not None and scope.label and scope.label.strip() else None
     filters = getattr(metric, "filters", None)
-    patients = format_filter_text(filters, include_date=False) if filters is not None else ""
-    start, end = _collect_date_bounds(to_gql_filter(filters))
-    period = _label_from_date_bounds(start, end, "") if start and end else None
+    patients = format_filter_text(filters) if filters is not None else ""
+    own = getattr(metric, "period", None)
+    period = _label_from_date_bounds(*(day.isoformat() for day in window_dates(own)), "") if own is not None else None
     return ", ".join(part for part in (scope_label, patients if patients != "all patients" else None, period) if part) or fallback
 
 
@@ -650,8 +612,8 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
         label_b=label_b,
         data_origin_payload_a=data_origin_payload_a,
         data_origin_payload_b=data_origin_payload_b,
-        time_period_payload_a=_cohort_time_period(case_filter_a),
-        time_period_payload_b=_cohort_time_period(case_filter_b),
+        time_period_payload_a=_cohort_time_period(test, metric_a),
+        time_period_payload_b=_cohort_time_period(test, metric_b),
         cohort_filter_a=case_filter_a,
         cohort_filter_b=case_filter_b,
     )
@@ -1108,6 +1070,7 @@ def _primary_specs(
         combos_list=batch.combos_list,
         batched_time_enabled=batch.batched_time_enabled,
         batched_time_periods=batch.batched_time_periods,
+        time_period=batch.time_period,
         include_metric_alias=len(plan_chart.metrics) > 1,
         group_by_field=batch.server_groupby,
         metric_scope_labels=metric_scope_labels,
@@ -1142,7 +1105,7 @@ async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: 
         raise ValueError(f"A value's request returned {len(points)} points instead of one.")
     counted = [_known_and_unanswered(kpi.kpi1) for result in results for metric in (result.metrics_payload or {}).values() for kpi in metric.kpi_group if kpi.kpi1 is not None]
     start, end = value_period(value)
-    filters = format_filter_text(value.filters, include_date=False)
+    filters = format_filter_text(value.filters)
     return ValueResult(
         metric=ChartMetric(metric=value.metric, categories=list(value.categories or [])),
         statistic=value.measure.type,

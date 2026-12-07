@@ -14,13 +14,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
             semantics=S.AnalysisSemanticsSpec(
                 intent="TREND",
                 measure=S.MeasureSemanticsSpec(type="MEAN"),
-                time=S.TimeSemanticsSpec(grain="MONTH"),
-            ),
-            filters=S.AndFilter(
-                and_=[
-                    S.DateFilter(type="DateFilter", operator="GE", value="2023-01-01"),
-                    S.DateFilter(type="DateFilter", operator="LE", value="2023-12-31"),
-                ]
+                time=S.TimeSemanticsSpec(grain="MONTH", window=S.TimeRange(start_date="2023-01-01", end_date="2023-12-31")),
             ),
         )
 

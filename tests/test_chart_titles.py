@@ -1,7 +1,7 @@
 import unittest
 
 from src.domain.dto.charts.types import ChartPoint, ChartSeries
-from src.domain.langchain.schema import AndFilter, ChartSpec, DateFilter, GroupBySex, GroupByTime, MetricSpec, NumericResolutionSpec, NumericValueDomainSpec, StrokeFilter
+from src.domain.langchain.schema import ChartSpec, GroupBySex, GroupByTime, MetricSpec, NumericResolutionSpec, NumericValueDomainSpec, StrokeFilter
 from src.executors.mapping.chart_builder import _derive_title, build_chart_dto
 from src.executors.planning.query_compiler import Dimension
 
@@ -30,9 +30,9 @@ class ChartTitleTests(unittest.TestCase):
         title = _derive_title(_chart(filters=StrokeFilter(value="ISCHEMIC")), [Dimension(GroupBySex())])
         self.assertEqual(title, "Door to needle by sex type, filtered by stroke type = ischemic")
 
-    def test_date_filters_become_the_period_not_a_filter(self) -> None:
-        filters = AndFilter(and_=[DateFilter(operator="GE", value="2025-01-01"), DateFilter(operator="LE", value="2025-12-31")])
-        self.assertEqual(_derive_title(_chart(filters=filters), []), "Door to needle, 2025-01-01 to 2025-12-31")
+    def test_the_period_is_shown_apart_from_the_filters(self) -> None:
+        title = _derive_title(_chart(filters=StrokeFilter(value="ISCHEMIC")), [], sampled_period_override="2025-01-01 to 2025-12-31")
+        self.assertEqual(title, "Door to needle, 2025-01-01 to 2025-12-31, filtered by stroke type = ischemic")
 
     def test_built_distribution_chart_states_the_range_it_was_fetched_over(self) -> None:
         # The bins on screen start at 30 after tail trimming; the data was

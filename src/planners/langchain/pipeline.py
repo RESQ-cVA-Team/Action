@@ -170,48 +170,6 @@ def _assert_required_semantics(plan: AnalysisPlan) -> None:
             )
 
 
-def _collect_date_filter_bounds(node: Any) -> List[tuple[str, str]]:
-    """Recursively collect (operator, value) pairs from DateFilter nodes
-    nested anywhere under `node`, through And/Or/Not combinators."""
-    from src.domain.langchain.schema import AndFilter, DateFilter, NotFilter, OrFilter
-
-    if node is None:
-        return []
-    if isinstance(node, DateFilter):
-        return [(node.operator, node.value)]
-    if isinstance(node, AndFilter):
-        return [pair for child in node.and_ for pair in _collect_date_filter_bounds(child)]
-    if isinstance(node, OrFilter):
-        return [pair for child in node.or_ for pair in _collect_date_filter_bounds(child)]
-    if isinstance(node, NotFilter):
-        return _collect_date_filter_bounds(node.not_)
-    return []
-
-
-def _assert_no_redundant_date_encoding(plan: AnalysisPlan) -> None:
-    """plan_system.txt explicitly instructs the planner to use
-    semantics.time.window (TimeRange) for an explicit absolute date range and
-    NOT also add a redundant DateFilter for that same range -- but this is
-    occasionally violated live (the same bounds encoded both ways).
-    """
-    from src.domain.langchain.schema import TimeRange
-
-    for idx, chart in enumerate(plan.charts or []):
-        window = chart.semantics.time.window if chart.semantics and chart.semantics.time else None
-        if not isinstance(window, TimeRange):
-            continue
-        bounds = _collect_date_filter_bounds(chart.filters)
-        ge_values = {value for op, value in bounds if op == "GE"}
-        le_values = {value for op, value in bounds if op == "LE"}
-        if window.start_date in ge_values and window.end_date in le_values:
-            raise ValueError(
-                f"Invalid AnalysisPlan: charts[{idx}] encodes the same date range twice -- "
-                f"both semantics.time.window (TimeRange {window.start_date} to {window.end_date}) "
-                "and an equivalent DateFilter in filters. Keep only semantics.time.window for this "
-                "range and remove the redundant DateFilter."
-            )
-
-
 def _assert_value_dates_are_stated(plan: AnalysisPlan, question: str) -> None:
     """A value's dates come from the question. The planner does not know
     today's date, so dates it works out for "last year" land in a year of its
@@ -644,7 +602,6 @@ def generate_analysis_plan(
                 if (plan.answer == "number") != (answer == "number"):
                     raise ValueError(f"ANSWER is {answer}: " + ("give values, not charts." if answer == "number" else "give no values."))
                 _assert_required_semantics(plan)
-                _assert_no_redundant_date_encoding(plan)
                 _assert_value_dates_are_stated(plan, question)
                 _assert_value_range_is_stated(plan, question)
                 _assert_categories_are_the_options_named(plan, options_named(question, entities, language))

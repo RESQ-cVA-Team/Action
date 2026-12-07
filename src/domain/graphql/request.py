@@ -92,25 +92,17 @@ class StrokeFilter(BaseModel):
     contains: bool = True
 
 
-class DateFilter(BaseModel):
-    """Filter for date values"""
-
-    property: Literal["DISCHARGE_DATE", "ADMISSION_DATE", "ONSET_DATE"]
-    operator: Operator
-    value: str
-
-
 class LogicalFilter(BaseModel):
     """Logical combination of filters (AND, OR, NOT)"""
 
     operator: Literal["AND", "OR", "NOT"]
-    children: List[Union["LogicalFilter", IntegerFilter, BooleanFilter, SexFilter, StrokeFilter, DateFilter]]
+    children: List[Union["LogicalFilter", IntegerFilter, BooleanFilter, SexFilter, StrokeFilter]]
 
 
 LogicalFilter.model_rebuild()
 
 
-FilterType = Union[LogicalFilter, IntegerFilter, BooleanFilter, SexFilter, StrokeFilter, DateFilter]
+FilterType = Union[LogicalFilter, IntegerFilter, BooleanFilter, SexFilter, StrokeFilter]
 
 
 class MetricOptions(BaseModel):
@@ -356,17 +348,6 @@ class GraphQLQueryGenerator:
                         }}
                     }}
                 }}"""
-
-            case DateFilter():
-                return f'''{{
-                    leaf: {{
-                        dateCaseFilter: {{
-                            property: {filter_obj.property},
-                            operator: {filter_obj.operator.value},
-                            value: "{filter_obj.value}"
-                        }}
-                    }}
-                }}'''
 
             case _:
                 return "{}"

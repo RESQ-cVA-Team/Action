@@ -1,0 +1,46 @@
+{
+  "category": "time",
+  "user_utterance": "Show a histogram of DTN in 2025",
+  "entities_detected": {
+    "metric": [
+      "DTN"
+    ],
+    "chart_type": [
+      "HISTOGRAM"
+    ],
+    "date": [
+      "2025"
+    ]
+  },
+  "assistant": {
+    "charts": [
+      {
+        "chart_type": "HISTOGRAM",
+        "semantics": {
+          "intent": "DISTRIBUTION",
+          "measure": {
+            "type": "DISTRIBUTION"
+          },
+          "time": {
+            "window": {
+              "start_date": "2025-01-01",
+              "end_date": "2025-12-31"
+            }
+          },
+          "x_axis": {
+            "role": "METRIC_VALUE",
+            "metric": "DTN"
+          },
+          "y_axis": {
+            "role": "COUNT"
+          }
+        },
+        "metrics": [
+          {
+            "metric": "DTN"
+          }
+        ]
+      }
+    ]
+  }
+}

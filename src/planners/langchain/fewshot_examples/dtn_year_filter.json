@@ -22,7 +22,12 @@
             "type": "DISTRIBUTION"
           },
           "splits": null,
-          "time": null,
+          "time": {
+            "window": {
+              "start_date": "2026-01-01",
+              "end_date": "2026-12-31"
+            }
+          },
           "x_axis": {
             "role": "METRIC_VALUE",
             "metric": "DTN",
@@ -40,21 +45,7 @@
             "grain": null
           }
         },
-        "filters": {
-          "type": "AndFilter",
-          "and_": [
-            {
-              "operator": "GE",
-              "type": "DateFilter",
-              "value": "2026-01-01"
-            },
-            {
-              "operator": "LE",
-              "type": "DateFilter",
-              "value": "2026-12-31"
-            }
-          ]
-        },
+        "filters": null,
         "metrics": [
           {
             "metric": "DTN",

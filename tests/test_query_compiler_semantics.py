@@ -1,6 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
+from src.domain.graphql.request import default_time_bounds
 from src.domain.langchain import schema as S
 from src.executors.planning.query_compiler import compile_chart_grouping
 
@@ -12,14 +13,8 @@ def test_compile_chart_grouping_prefers_semantics_splits_and_time() -> None:
         semantics=S.AnalysisSemanticsSpec(
             intent="TREND",
             measure=S.MeasureSemanticsSpec(type="MEAN"),
-            time=S.TimeSemanticsSpec(grain="MONTH"),
+            time=S.TimeSemanticsSpec(grain="MONTH", window=S.TimeRange(start_date="2023-01-01", end_date="2023-12-31")),
             splits=[S.SplitSpec(kind="SEX", categories=["MALE", "FEMALE"])],
-        ),
-        filters=S.AndFilter(
-            and_=[
-                S.DateFilter(type="DateFilter", operator="GE", value="2023-01-01"),
-                S.DateFilter(type="DateFilter", operator="LE", value="2023-12-31"),
-            ]
         ),
     )
 
@@ -208,3 +203,13 @@ def test_canonical_split_without_categories_groups_server_side() -> None:
 def test_time_range_rejects_non_iso_bounds() -> None:
     with pytest.raises(ValidationError, match="not a valid ISO 8601 date"):
         S.TimeRange(start_date="not-a-date", end_date="2023-12-31")
+
+
+def test_a_chart_without_a_grain_covers_its_window() -> None:
+    def histogram(time: dict | None) -> S.ChartSpec:
+        return S.ChartSpec.model_validate({"chart_type": "HISTOGRAM", "metrics": [{"metric": "GLUCOSE"}], "semantics": {"intent": "DISTRIBUTION", "measure": {"type": "DISTRIBUTION"}, "time": time}})
+
+    (batch,) = compile_chart_grouping(histogram({"window": {"start_date": "2025-01-01", "end_date": "2025-12-31"}})).batches
+    assert (batch.batched_time_enabled, batch.time_period.start_date, batch.time_period.end_date) == (False, "2025-01-01", "2025-12-31")
+    (batch,) = compile_chart_grouping(histogram(None)).batches
+    assert (batch.time_period.start_date, batch.time_period.end_date) == default_time_bounds()

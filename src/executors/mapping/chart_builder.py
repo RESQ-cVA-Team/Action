@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, List, Optional, cast
 
 from src.domain.dto.charts import BarChart, ChartDTO, LineChart, union
@@ -205,7 +204,7 @@ def _format_operator(value: str) -> str:
     return get_operator_symbol(value)
 
 
-def format_filter_text(filter_node: Optional[Any], include_date: bool = True) -> str:
+def format_filter_text(filter_node: Optional[Any]) -> str:
     if filter_node is None:
         return "all patients"
 
@@ -223,12 +222,6 @@ def format_filter_text(filter_node: Optional[Any], include_date: bool = True) ->
         if isinstance(node, S.NotFilter):
             inner = render(getattr(node, "not_", None))
             return f"not ({inner})" if inner else ""
-        if isinstance(node, S.DateFilter):
-            if not include_date:
-                return ""
-            operator = get_operator_symbol(str(getattr(node, "operator", "")))
-            value = str(getattr(node, "value", ""))
-            return f"discharge date {operator} {value}"
         if isinstance(node, S.AgeFilter):
             operator = get_operator_symbol(str(getattr(node, "operator", "")))
             value = getattr(node, "value", "")
@@ -249,99 +242,6 @@ def format_filter_text(filter_node: Optional[Any], include_date: bool = True) ->
 
     rendered = render(filter_node).strip()
     return rendered or "all patients"
-
-
-def _format_iso_date(value: str) -> str:
-    token = (value or "").strip()
-    if not token:
-        return ""
-    candidate = token.replace("Z", "+00:00")
-    try:
-        parsed = datetime.fromisoformat(candidate)
-        return parsed.date().isoformat()
-    except ValueError:
-        return token.split("T", 1)[0]
-
-
-def _parse_iso_date(value: str) -> Optional[datetime]:
-    token = (value or "").strip()
-    if not token:
-        return None
-    try:
-        return datetime.fromisoformat(token.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
-def _sample_period(filter_node: Optional[Any]) -> Optional[str]:
-    if filter_node is None:
-        return None
-
-    date_constraints: List[tuple[str, str]] = []
-    ambiguous = False
-
-    def walk(node: Any, inside_or: bool = False) -> None:
-        nonlocal ambiguous
-        if node is None or ambiguous:
-            return
-        if isinstance(node, S.DateFilter):
-            if inside_or:
-                ambiguous = True
-                return
-            op = str(getattr(node, "operator", "")).upper()
-            value = str(getattr(node, "value", "")).strip()
-            if op and value:
-                date_constraints.append((op, value))
-            return
-        if isinstance(node, S.AndFilter):
-            for child in getattr(node, "and_", []) or []:
-                walk(child, inside_or)
-            return
-        if isinstance(node, S.OrFilter):
-            for child in getattr(node, "or_", []) or []:
-                walk(child, True)
-            return
-        if isinstance(node, S.NotFilter):
-            ambiguous = True
-
-    walk(filter_node)
-    if ambiguous or not date_constraints:
-        return None
-
-    start: Optional[datetime] = None
-    end: Optional[datetime] = None
-    start_text: Optional[str] = None
-    end_text: Optional[str] = None
-
-    for op, raw in date_constraints:
-        parsed = _parse_iso_date(raw)
-        shown = _format_iso_date(raw)
-        if parsed is None:
-            continue
-
-        if op in {"GE", "GT"}:
-            if start is None or parsed > start:
-                start = parsed
-                start_text = shown
-        elif op in {"LE", "LT"}:
-            if end is None or parsed < end:
-                end = parsed
-                end_text = shown
-        elif op == "EQ":
-            start = parsed
-            end = parsed
-            start_text = shown
-            end_text = shown
-
-    if start_text and end_text:
-        if start_text == end_text:
-            return start_text
-        return f"{start_text} to {end_text}"
-    if start_text:
-        return f"{start_text} onward"
-    if end_text:
-        return f"up to {end_text}"
-    return None
 
 
 def _metric_unit(metric_code: str) -> Optional[str]:
@@ -569,13 +469,11 @@ def _derive_title(
     if value_range:
         parts.append(value_range)
 
-    filters_node = cast(Any, getattr(plan_chart, "filters", None))
     # Explicit periods are already spelled out in the subject; the sampled
     # span would only suggest a continuous range that was never requested.
-    sampled_period = None if explicit_periods else (sampled_period_override or _sample_period(filters_node))
-    if sampled_period:
-        parts.append(sampled_period)
-    filters_part = format_filter_text(filters_node, include_date=sampled_period is None and not explicit_periods)
+    if sampled_period_override and not explicit_periods:
+        parts.append(sampled_period_override)
+    filters_part = format_filter_text(cast(Any, getattr(plan_chart, "filters", None)))
     if filters_part and filters_part != "all patients":
         parts.append(f"filtered by {filters_part}")
     return ", ".join(parts)

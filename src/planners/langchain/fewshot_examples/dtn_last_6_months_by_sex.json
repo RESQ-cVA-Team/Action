@@ -38,7 +38,10 @@
           ],
           "time": {
             "grain": "MONTH",
-            "window": null,
+            "window": {
+              "last_n": 6,
+              "unit": "MONTH"
+            },
             "include_partial": null
           },
           "x_axis": {

@@ -116,36 +116,6 @@ ChartType = _load_chart_or_test_enum("ChartType.yml")
 StatisticalTestType = _load_chart_or_test_enum("StatisticalTestType.yml")
 
 
-class DateFilter(BaseModel):
-    """
-    Filter for date fields using an operator and an ISO 8601 date string.
-
-    Attributes:
-        operator: The comparison operator (e.g., 'GE', 'LE', etc.), must be in OperatorType.
-        value: The date value to compare, as an ISO 8601 string.
-    """
-
-    operator: str = _allowed(_enum_allowed_values(OperatorType))
-    type: Literal["DateFilter"] = "DateFilter"
-    value: str  # ISO 8601 date string
-
-    @field_validator("operator")
-    def validate_operator_type(cls, v: str) -> str:
-        v_norm = v.upper()
-        allowed = _enum_allowed_values(OperatorType)
-        if v_norm not in allowed:
-            raise ValueError(f"{v} is not a valid OperatorType. Allowed: {sorted(allowed)}")
-        return v_norm
-
-    @field_validator("value")
-    def validate_date_value(cls, v: str) -> str:
-        try:
-            datetime.fromisoformat(v)
-        except ValueError:
-            raise ValueError(f"{v} is not a valid ISO 8601 date or datetime string.")
-        return v
-
-
 class AgeFilter(BaseModel):
     """
     Filter for patient age using an operator and a numeric value.
@@ -292,7 +262,6 @@ FilterNode = Union[
     AndFilter,
     OrFilter,
     NotFilter,
-    DateFilter,
     AgeFilter,
     NIHSSFilter,
     SexFilter,
@@ -591,7 +560,8 @@ class MeasureSemanticsSpec(BaseModel):
 
 
 class TimeSemanticsSpec(BaseModel):
-    """Semantic time context for analysis, independent of backend retrieval strategy."""
+    """A chart's period and its grain. The window is the period, with or
+    without a grain; the grain cuts it into a series over time."""
 
     grain: Optional[str] = _allowed(TIME_INTERVALS, default=None)
     window: Optional[Union[TimeWindow, TimeRange]] = None
@@ -972,9 +942,10 @@ class ChartSpec(BaseModel):
 
 class CohortSpec(MetricSpec):
     """One cohort of a statistical test: the metric from its scope, for the
-    patients and the period its filters keep (a sex, a stroke type, an age
-    range, a quarter)."""
+    patients its filters keep (a sex, a stroke type, an age range) and its own
+    period (a quarter), which replaces the test's."""
 
+    period: Optional[Union[TimeRange, TimeWindow]] = None
     filters: Optional[FilterNode] = None
 
     @field_validator("filters", mode="before")
@@ -988,11 +959,12 @@ class StatisticalTestSpec(BaseModel):
 
     Attributes:
         test_type: The statistical test type (must be in StatisticalTestType).
-        metrics: The two cohorts compared, one entry each; filters apply to both.
+        metrics: The two cohorts compared, one entry each; period and filters apply to both.
     """
 
     test_type: str = _allowed(StatisticalTestType)
     metrics: List[CohortSpec]
+    period: Optional[Union[TimeRange, TimeWindow]] = None
     filters: Optional[FilterNode] = None
 
     @model_validator(mode="before")
@@ -1015,18 +987,6 @@ class StatisticalTestSpec(BaseModel):
 
 
 _VALUE_MEASURES = {"Enum": ("COUNT", "RATE"), "Numeric": ("MEDIAN", "MEAN", "COUNT")}
-
-
-def _has_date_filter(node: Any) -> bool:
-    if isinstance(node, DateFilter):
-        return True
-    if isinstance(node, AndFilter):
-        return any(_has_date_filter(child) for child in node.and_)
-    if isinstance(node, OrFilter):
-        return any(_has_date_filter(child) for child in node.or_)
-    if isinstance(node, NotFilter):
-        return _has_date_filter(node.not_)
-    return False
 
 
 class ValueSpec(MetricSpec):
@@ -1060,8 +1020,6 @@ class ValueSpec(MetricSpec):
             raise ValueError(f"A value of {self.metric} counts chosen options: set categories to the option keys asked about.")
         if self.include_category_detail:
             raise ValueError("A value counts one group of options; includeCategoryDetail does not apply.")
-        if _has_date_filter(self.filters):
-            raise ValueError("A value's dates go in period, not in a DateFilter.")
         return self
 
     def metric_spec(self) -> MetricSpec:
