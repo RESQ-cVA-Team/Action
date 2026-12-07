@@ -25,7 +25,7 @@ from src.actions.helpers.visualization import (
     format_execution_summary,
     note_messages,
     pretty_print_graphql_query,
-    serialize_plan_for_frontend,
+    plan_payload,
 )
 from src.actions.i18n import resolve_language_from_tracker, translate
 from src.executors import execute_plan_async
@@ -150,7 +150,7 @@ class ActionGuidedGenerateVisualization(Action):  # pyright: ignore
                     json_message={
                         "type": "visualization_plan",
                         "trace_id": trace_id,
-                        "plan": serialize_plan_for_frontend(plan_obj),
+                        "plan": plan_payload(plan_obj),
                     }
                 )
 

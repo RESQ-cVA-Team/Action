@@ -18,7 +18,7 @@ from src.actions.helpers.visualization import (
     note_messages,
     pretty_print_graphql_query,
     resolve_override_language,
-    serialize_plan_for_frontend,
+    plan_payload,
 )
 from src.actions.i18n import resolve_language, translate
 from src.actions.long_action.long_action import LongAction, PreworkResult
@@ -436,7 +436,7 @@ def _hand_over_plan(ctx: LongActionContext, trace_id: str, plan: lang_schema.Ana
     upstream and no callback follows."""
     plan = with_value_periods(plan)
     if is_plan_only_request(ctx.metadata):
-        ctx.say(json_message={"type": "visualization_plan", "trace_id": trace_id, "plan": serialize_plan_for_frontend(plan)})
+        ctx.say(json_message={"type": "visualization_plan", "trace_id": trace_id, "plan": plan_payload(plan)})
         ctx.say(json_message={"type": "visualization_plan_only", "trace_id": trace_id})
         return PreworkResult(events=[SlotSet("awaiting_visualization_clarification", False)], proceed=False)
     ctx.tracker_snapshot[_INTERNAL_PREPARED_PLAN_KEY] = plan
@@ -1124,7 +1124,7 @@ class ActionOneShotGenerateVisualization(LongAction):
                     json_message={
                         "type": "visualization_plan",
                         "trace_id": trace_id,
-                        "plan": serialize_plan_for_frontend(plan_obj),
+                        "plan": plan_payload(plan_obj),
                         **llm_usage_field(),
                     }
                 )

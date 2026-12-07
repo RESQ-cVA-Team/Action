@@ -1,6 +1,6 @@
 {
   "category": "filters",
-  "user_utterance": "Previous chart plan (carry over everything except what the user explicitly changes):\n{\"charts\": [{\"chart_type\": \"LINE\", \"filters\": {\"type\": \"StrokeFilter\", \"value\": \"ISCHEMIC\"}, \"semantics\": {\"intent\": \"TREND\", \"measure\": {\"type\": \"MEAN\"}, \"time\": {\"grain\": \"QUARTER\"}}, \"metrics\": [{\"metric\": \"DTN\"}]}]}\n\nConversation context (oldest to newest user turns):\nfilter for female patients",
+  "user_utterance": "Previous chart plan (carry over everything except what the user explicitly changes):\n{\n  \"charts\": [\n    {\n      \"chart_type\": \"LINE\",\n      \"semantics\": {\n        \"intent\": \"TREND\",\n        \"measure\": {\n          \"type\": \"MEAN\"\n        },\n        \"time\": {\n          \"grain\": \"QUARTER\"\n        }\n      },\n      \"filters\": {\n        \"type\": \"StrokeFilter\",\n        \"value\": \"ISCHEMIC\"\n      },\n      \"metrics\": [\n        {\n          \"metric\": \"DTN\",\n          \"includeCategoryDetail\": false\n        }\n      ]\n    }\n  ]\n}\n\nUser's newest instruction:\nfilter for female patients",
   "entities_detected": {
     "sex": [
       "FEMALE"
