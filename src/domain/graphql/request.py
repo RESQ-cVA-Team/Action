@@ -190,7 +190,7 @@ class TimePeriod(BaseModel):
 
 
 class DataOrigin(BaseModel):
-    """Data source configuration"""
+    """One scope: the providers and provider groups whose cases count together."""
 
     provider_group_id: Optional[List[int]] = Field(default=None, alias="providerGroupId")
     provider_id: Optional[List[int]] = Field(default=None, alias="providerId")
@@ -285,14 +285,18 @@ class GraphQLQueryGenerator:
 
     @staticmethod
     def _generate_data_origin_arg(data_origin: DataOrigin) -> str:
-        parts: List[str] = []
-        if data_origin.provider_group_id:
-            provider_group_ids = ", ".join(str(id) for id in data_origin.provider_group_id)
-            parts.append(f"providerGroupId: [{provider_group_ids}]")
-        if data_origin.provider_id:
-            provider_ids = ", ".join(str(id) for id in data_origin.provider_id)
-            parts.append(f"providerId: [{provider_ids}]")
-        return f"dataOrigin: {{{', '.join(parts)}}}"
+        """The API returns a row per provider or group it is given, so a scope
+        of several is sent as one custom group: one row of all their cases."""
+        group_ids = ", ".join(str(id) for id in data_origin.provider_group_id or [])
+        provider_ids = ", ".join(str(id) for id in data_origin.provider_id or [])
+        if len(data_origin.provider_group_id or []) + len(data_origin.provider_id or []) == 1:
+            return f"dataOrigin: {{providerGroupId: [{group_ids}]}}" if group_ids else f"dataOrigin: {{providerId: [{provider_ids}]}}"
+        parts = ['name: "scope"']
+        if provider_ids:
+            parts.append(f"providerIds: [{provider_ids}]")
+        if group_ids:
+            parts.append(f"providerGroupId: [{group_ids}]")
+        return f"dataOrigin: {{customGroup: [{{{', '.join(parts)}}}]}}"
 
     @staticmethod
     def _generate_filter(filter_obj: FilterType) -> str:
