@@ -51,7 +51,7 @@ class PromptContractStatisticalScenarioTests(unittest.TestCase):
         )
 
         self.assertEqual(outcome.decision, "proceed")
-        self.assertEqual(outcome.reason, "deterministic_statistical_plan")
+        self.assertEqual(outcome.reason, "all_required_fields_present")
         self.assertIsNotNone(outcome.plan)
         self.assertTrue(outcome.plan.statistical_tests)
 
@@ -73,7 +73,7 @@ class PromptContractStatisticalScenarioTests(unittest.TestCase):
             plan=_make_mw_plan(),
         )
         self.assertEqual(second_outcome.decision, "proceed")
-        self.assertEqual(second_outcome.reason, "deterministic_statistical_plan")
+        self.assertEqual(second_outcome.reason, "all_required_fields_present")
         self.assertIsNotNone(second_outcome.plan)
 
     def test_provider_group_phrase_missing_second_group_clarifies(self) -> None:

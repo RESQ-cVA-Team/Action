@@ -8,28 +8,21 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field
 from functools import lru_cache
 from threading import Lock
-from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Union, cast, get_args
+from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, cast, get_args
 
 from langchain_core.prompts import ChatPromptTemplate
-from pydantic import ValidationError
 
 from src.domain.dto.response import Notice
 from src.domain.langchain.schema import (
     TIME_INTERVALS,
     AnalysisPlan,
-    AndFilter,
     AnswerForm,
     ChartSpec,
     ChartType,
     CohortSpec,
-    DataOriginSpec,
-    DateFilter,
     MetricSpec,
     OriginScopeSpec,
-    SexFilter,
     SplitSpec,
-    StatisticalTestSpec,
-    StrokeFilter,
     TimeSemanticsSpec,
     ValueSpec,
     overlapping_options,
@@ -537,13 +530,6 @@ def _extract_provider_ids(entities: Dict[str, Any]) -> List[int]:
     return out
 
 
-def _extract_metric_code(entities: Dict[str, Any]) -> Optional[str]:
-    metrics = _extract_string_list(entities.get("metric"))
-    if not metrics:
-        return None
-    return metrics[0].upper()
-
-
 # Hospital-list pagination entities. Their regex extractors fire on any bare
 # number, so a chart request like "dtn from 0-500" or "age in 10-year
 # buckets" arrives with limit/offset values that mean nothing here and only
@@ -736,16 +722,6 @@ def _names_a_metric(option: str) -> bool:
         return True
     entry = ssot_loader.get_metric_text_lookup().get(ssot_loader.normalize_metric_text_key(option))
     return isinstance(entry, dict) and bool(entry.get("canonical"))
-
-
-def _extract_date_bounds(entities: Dict[str, Any]) -> Optional[tuple[str, str]]:
-    date_values = [d for d in _extract_string_list(entities.get("date")) if re.match(r"^\d{4}-\d{2}-\d{2}$", d)]
-    if len(date_values) < 2:
-        return None
-    ordered = sorted(set(date_values))
-    if len(ordered) < 2:
-        return None
-    return ordered[0], ordered[-1]
 
 
 def _extract_statistical_cohort_tokens(entities: Dict[str, Any]) -> List[str]:
@@ -1550,10 +1526,10 @@ def _validate_scope_grouping_cohorts(question: str, entities: Dict[str, Any]) ->
 
 def _validate_group_by_support(question: str, entities: Dict[str, Any]) -> Optional[VisualizationRequestOutcome]:
     # Statistical-test plans compare cohorts via OriginScope/DataOrigin on each
-    # MetricSpec (see _build_deterministic_statistical_plan) -- they never use
-    # SplitSpec/group_by at all. NLU can still attach a group_by=HOSPITAL entity
-    # to "...against X hospital using a Mann-Whitney test" phrasing even though
-    # it's irrelevant there, so this check only applies to chart requests.
+    # MetricSpec -- they never use SplitSpec/group_by at all. NLU can still
+    # attach a group_by=HOSPITAL entity to "...against X hospital using a
+    # Mann-Whitney test" phrasing even though it's irrelevant there, so this
+    # check only applies to chart requests.
     #
     # _has_statistical_test_signal's keyword scan matches broadly on words like
     # "compare", which also appears in plain chart requests ("compare my DTN
@@ -1705,97 +1681,6 @@ def _extract_semantic_scopes(entities: Dict[str, Any]) -> List[OriginScopeSpec]:
             scopes.append(_coerce_origin_scope("country_average", label="country average"))
 
     return scopes
-
-
-def _patient_cohort_filters(entities: Dict[str, Any]) -> Optional[List[Union[SexFilter, StrokeFilter]]]:
-    """Two sexes or two stroke types named: the filters of the two cohorts. A
-    value the filter does not take leaves the cohorts to the planner."""
-    for key, filter_type in (("sex", SexFilter), ("stroke_type", StrokeFilter)):
-        values = list(dict.fromkeys(value.upper() for value in _extract_string_list(entities.get(key))))
-        if len(values) == 2:
-            try:
-                return [filter_type(value=value) for value in values]
-            except ValidationError:
-                return None
-    return None
-
-
-def _build_deterministic_statistical_plan(
-    question: str,
-    entities: Dict[str, Any],
-) -> Optional[AnalysisPlan]:
-    if not _has_statistical_test_signal(question, entities):
-        return None
-
-    metric = _extract_metric_code(entities)
-    provider_group_ids = _extract_provider_group_ids(entities)
-    provider_ids = _extract_provider_ids(entities)
-    semantic_scopes = _extract_semantic_scopes(entities)
-    mentions_provider_group = _question_mentions_provider_group(question)
-    mentions_provider = _question_mentions_provider(question)
-    bounds = _extract_date_bounds(entities)
-
-    if metric is None or bounds is None:
-        return None
-
-    start_date, end_date = bounds
-    metrics: List[CohortSpec]
-    patient_cohorts = _patient_cohort_filters(entities)
-
-    if len(semantic_scopes) >= 2:
-        metrics = [
-            CohortSpec(metric=metric, originScope=semantic_scopes[0]),
-            CohortSpec(metric=metric, originScope=semantic_scopes[1]),
-        ]
-    elif patient_cohorts is not None:
-        scope = semantic_scopes[0] if semantic_scopes else None
-        metrics = [CohortSpec(metric=metric, originScope=scope, filters=cohort) for cohort in patient_cohorts]
-    elif mentions_provider_group and len(provider_group_ids) >= 2:
-        cohort_a = provider_group_ids[0]
-        cohort_b = provider_group_ids[1]
-        metrics = [
-            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_a])),
-            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_b])),
-        ]
-    elif mentions_provider and len(provider_ids) >= 2:
-        cohort_a = provider_ids[0]
-        cohort_b = provider_ids[1]
-        metrics = [
-            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_a])),
-            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_b])),
-        ]
-    elif len(provider_group_ids) >= 2:
-        cohort_a = provider_group_ids[0]
-        cohort_b = provider_group_ids[1]
-        metrics = [
-            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_a])),
-            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerGroupId=[cohort_b])),
-        ]
-    elif len(provider_ids) >= 2:
-        cohort_a = provider_ids[0]
-        cohort_b = provider_ids[1]
-        metrics = [
-            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_a])),
-            CohortSpec(metric=metric, dataOrigin=DataOriginSpec(providerId=[cohort_b])),
-        ]
-    else:
-        return None
-
-    return AnalysisPlan(
-        charts=None,
-        statistical_tests=[
-            StatisticalTestSpec(
-                test_type="MANN_WHITNEY_U_TEST",
-                metrics=metrics,
-                filters=AndFilter(
-                    and_=[
-                        DateFilter(operator="GE", value=start_date),
-                        DateFilter(operator="LE", value=end_date),
-                    ]
-                ),
-            )
-        ],
-    )
 
 
 def _cohort(metric: Optional[CohortSpec]) -> Optional[Dict[str, Any]]:
@@ -2334,23 +2219,6 @@ def orchestrate_visualization_request(
                 )
 
             report("Generating visualization plan")
-            # `question` is already the correctly-scoped current-turn text (callers
-            # prefix it with the prior plan JSON for update flows); no need to
-            # re-join conversation_history here too — that previously duplicated
-            # history the caller already folded in, and could feed stale keywords
-            # from unrelated prior turns into the provider/provider-group checks.
-            deterministic_plan = _build_deterministic_statistical_plan(question, normalized_entities)
-            if deterministic_plan is not None:
-                deterministic_plan = _normalize_plan_semantic_splits(deterministic_plan)
-                stats_validation = _validate_statistical_plan_readiness(deterministic_plan)
-                if stats_validation is not None:
-                    return stats_validation
-                return VisualizationRequestOutcome(
-                    decision="proceed",
-                    reason="deterministic_statistical_plan",
-                    plan=deterministic_plan,
-                )
-
             logger.info("Plan generation starting via timeout wrapper")
             try:
                 plan = _generate_plan_with_timeout(

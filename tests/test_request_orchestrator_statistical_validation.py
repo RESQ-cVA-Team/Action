@@ -20,7 +20,6 @@ from src.domain.langchain.schema import (
 )
 from src.planners.langchain.request_orchestrator import (
     VisualizationRequestOutcome,
-    _build_deterministic_statistical_plan,
     _detect_unsupported_risk_factor_filter,
     _normalize_plan_semantic_splits,
     _validate_statistical_plan_readiness,
@@ -314,19 +313,6 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         self.assertIsNone(_validate_statistical_plan_readiness(plan(StrokeFilter(value="ISCHEMIC"), None)))
         same = _validate_statistical_plan_readiness(plan(SexFilter(value="MALE"), SexFilter(value="MALE")))
         self.assertEqual(cast(VisualizationRequestOutcome, same).reason, "missing_statistical_cohorts")
-
-    def test_two_sexes_or_stroke_types_named_are_the_cohorts(self) -> None:
-        dates = {"date": ["2025-01-01", "2025-12-31"]}
-        for entities, expected in (
-            ({"metric": "DTN", "sex": ["MALE", "FEMALE"]}, [SexFilter(value="MALE"), SexFilter(value="FEMALE")]),
-            ({"metric": "DTN", "stroke_type": ["ISCHEMIC", "INTRACEREBRAL_HEMORRHAGE"], "mine": True}, [StrokeFilter(value="ISCHEMIC"), StrokeFilter(value="INTRACEREBRAL_HEMORRHAGE")]),
-        ):
-            plan = _build_deterministic_statistical_plan("Is the difference significant? Use a Mann-Whitney test", {**entities, **dates})
-            self.assertIsNotNone(plan, entities)
-            cohorts = cast(AnalysisPlan, plan).statistical_tests[0].metrics  # type: ignore[index]
-            self.assertEqual([cohort.filters for cohort in cohorts], expected)
-            self.assertEqual({cohort.origin_scope.scope_type if cohort.origin_scope else None for cohort in cohorts}, {"mine" if entities.get("mine") else None})
-        self.assertIsNone(_build_deterministic_statistical_plan("Mann-Whitney test of DTN", {"metric": "DTN", "stroke_type": ["ISCHEMIC", "hemorrhagic"], **dates}))
 
     def test_proceeds_when_distinct_cohorts_are_present(self) -> None:
         plan = AnalysisPlan(
