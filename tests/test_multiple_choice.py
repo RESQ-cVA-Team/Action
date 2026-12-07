@@ -39,6 +39,8 @@ def test_a_chart_or_values_showing_several_overlapping_options_say_why_they_dont
     assert len(notes({"charts": [_chart(whole)]})) == 1
     assert len(notes({"charts": [_chart(diabetes, af)]})) == 1
     assert notes({"charts": [_chart(diabetes)], "values": None}) == []
+    elsewhere = {**diabetes, "originScope": {"scopeType": "country_average"}}
+    assert notes({"charts": [_chart(diabetes, elsewhere)]}) == []
     assert notes({"charts": [_chart({"metric": "STROKE_TYPE"})]}) == []
     value = {"measure": {"type": "RATE"}}
     assert len(notes({"values": [{**diabetes, **value}, {**af, **value}]})) == 1
