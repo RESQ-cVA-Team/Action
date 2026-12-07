@@ -21,7 +21,7 @@ from src.domain.graphql.request import SexFilter as GQLSexFilter
 from src.domain.graphql.request import StrokeFilter as GQLStrokeFilter
 from src.domain.graphql.request import TimePeriod, create_and_filter, default_time_bounds
 from src.domain.graphql.response import Metric
-from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTestSpec, ValueSpec
+from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTestSpec, ValueSpec, overlapping_options
 from src.executors.graphql.client import GraphQLProxyClient
 from src.executors.mapping.chart_builder import build_chart_dto, format_filter_text, trim_numeric_chart_zero_tails
 from src.executors.mapping.filter_mapper import to_gql_filter
@@ -50,10 +50,8 @@ from src.executors.planning.request_plan import (
 from src.executors.planning.value_plan import value_chart, value_period
 from src.executors.transport.request_runner import run_graphql_request
 from src.shared.ssot_loader import (
-    get_enum_options,
     get_metric_display_name,
     get_statistics_metric_enum_map,
-    is_multiple_choice,
     resolve_groupby_canonical,
 )
 from src.util import env as env_util
@@ -1057,14 +1055,8 @@ def _overlapping_options_notices(plan: AnalysisPlan) -> List[Notice]:
     """A metric whose cases can have several options, shown with more than
     one of them in a chart or among the values: they are not counted
     together and their shares don't add up."""
-    groups = [list(chart.metrics) for chart in plan.charts or []] + [list(plan.values or [])]
-    overlapping: set[str] = set()
-    for entries in groups:
-        shown: Dict[str, set[str]] = {}
-        for entry in entries:
-            if is_multiple_choice(entry.metric):
-                shown.setdefault(entry.metric, set()).update(entry.categories or get_enum_options(entry.metric))
-        overlapping.update(code for code, options in shown.items() if len(options) > 1)
+    groups: List[List[Any]] = [list(chart.metrics) for chart in plan.charts or []] + [list(plan.values or [])]
+    overlapping = {code for entries in groups for code in overlapping_options(entries)}
     return [Notice(key="action.notes.options_overlap", params={"metric": get_metric_display_name(code)}) for code in sorted(overlapping)]
 
 

@@ -23,7 +23,10 @@
       "next_metric_button": "Zobrazit {metric}",
       "next_metric_suggestion": "Chcete stejnou vizualizaci zobrazit pro {metric}?",
       "next_metric_button_clear": "Zobrazit {metric} (bez filtrů)",
-      "next_metric_payload_clear": "Zobraz stejný graf pro {metric} bez filtrů"
+      "next_metric_payload_clear": "Zobraz stejný graf pro {metric} bez filtrů",
+      "pie_of_overlapping_options": "{metric}: jeden případ může mít více možností, takže se jejich podíly překrývají a dohromady mohou přesáhnout 100 %. Koláčový graf by je ukázal jako části jednoho celku, kterými nejsou. Sloupcový graf ukáže podíl případů u každé možnosti.",
+      "waterfall_of_overlapping_options": "{metric}: jeden případ může mít více možností, takže se jejich podíly překrývají a dohromady mohou přesáhnout 100 %. Waterfall chart by je sečetl do jednoho součtu a tyto případy by započítal víckrát. Sloupcový graf ukáže podíl případů u každé možnosti.",
+      "show_as_bar_chart": "Zobrazit jako sloupcový graf"
     },
     "errors": {
       "visualization_timeout": "Generování vizualizace vypršelo. Zkuste to prosím znovu.",

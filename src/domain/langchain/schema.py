@@ -865,6 +865,16 @@ class MetricSpec(BaseModel):
         return self
 
 
+def overlapping_options(entries: List[MetricSpec]) -> List[str]:
+    """The metrics whose cases can have several options that these entries
+    show more than one option of, in one entry or across several."""
+    shown: Dict[str, Set[str]] = {}
+    for entry in entries:
+        if is_multiple_choice(entry.metric):
+            shown.setdefault(entry.metric, set()).update(entry.categories or get_enum_options(entry.metric))
+    return sorted(code for code, options in shown.items() if len(options) > 1)
+
+
 class NumericValueDomainSpec(BaseModel):
     """Optional numeric domain override for chart metric requests."""
 

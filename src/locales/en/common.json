@@ -23,7 +23,10 @@
       "show_answer_as_chart": "Show over time",
       "no_answer_to_chart": "There is no number answer in this conversation to show as a chart.",
       "next_metric_button_clear": "Show {metric} (clear filters)",
-      "next_metric_payload_clear": "Update visualization to use {metric} with no filters"
+      "next_metric_payload_clear": "Update visualization to use {metric} with no filters",
+      "pie_of_overlapping_options": "{metric}: a case can have several options, so their shares overlap and can add up to more than 100 %. A pie chart would show them as parts of one whole, which they aren't. A bar chart shows each option's share of the cases.",
+      "waterfall_of_overlapping_options": "{metric}: a case can have several options, so their shares overlap and can add up to more than 100 %. A waterfall chart would add them up into one total, counting those cases more than once. A bar chart shows each option's share of the cases.",
+      "show_as_bar_chart": "Show as a bar chart"
     },
     "errors": {
       "visualization_timeout": "Visualization generation timed out. Please try again after a few minutes.",

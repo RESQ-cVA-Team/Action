@@ -185,6 +185,20 @@ def test_a_button_reply_reads_as_the_value_it_chose() -> None:
     assert request["planner_question"].endswith("The user answered: ADMISSION_NIHSS")
 
 
+def test_the_bar_chart_button_replaces_the_pie_asked_for() -> None:
+    payload = '/generate_visualization{"chart_type":"BAR"}'
+    events = [
+        _user_event("Pie chart of risk factors", [{"entity": "chart_type", "value": "PIE"}, {"entity": "metric", "value": "RISK_FACTORS_TYPE"}]),
+        _decision("proceed"),
+        _decision("clarify", "Risk factors: a case can have several options."),
+        _user_event(payload, [{"entity": "chart_type", "value": "BAR"}]),
+    ]
+    request = va._request_context(events, _latest(payload, [{"entity": "chart_type", "value": "BAR"}]), edits_previous_plan=False)
+    assert request["planner_question"].endswith("The user answered: BAR")
+    assert request["extracted_entities"]["chart_type"] == "BAR"
+    assert request["extracted_entities"]["metric"] == "RISK_FACTORS_TYPE"
+
+
 def test_a_two_round_exchange_keeps_every_question_and_answer() -> None:
     events = [
         _user_event("compare dtn", [{"entity": "metric", "value": "DTN"}]),

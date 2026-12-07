@@ -23,6 +23,7 @@ from src.actions.helpers.visualization import (
 from src.actions.i18n import resolve_language, translate
 from src.actions.long_action.long_action import LongAction, PreworkResult
 from src.actions.long_action.long_action_context import LongActionContext
+from src.domain.dto.response import Notice
 from src.domain.langchain import schema as lang_schema
 from src.executors import execute_plan_async
 from src.executors.orchestration.plan_executor import VisualizationExecutionError
@@ -147,12 +148,23 @@ def _emit_next_metric_followup(
     )
 
 
-def _build_metric_clarification_prompt(
+# The button offering a chart type in a chart_type clarification.
+_CHART_TYPE_BUTTON_KEYS = {"BAR": "action.visualization.show_as_bar_chart"}
+
+
+def _clarification_prompt(
     clarification_type: Optional[str],
     clarification_options: Optional[List[str]],
     language: str,
     fallback_message: Optional[str],
+    notice: Optional[Notice] = None,
 ) -> tuple[str, List[Dict[str, str]]]:
+    if clarification_type == "chart_type" and notice is not None:
+        buttons = [
+            {"title": translate(_CHART_TYPE_BUTTON_KEYS[option], language=language), "payload": f'/generate_visualization{{"chart_type":"{option}"}}'}
+            for option in clarification_options or []
+        ]
+        return translate(notice.key, language=language, params=notice.params), buttons
     if str(clarification_type or "").strip().lower() != "metric":
         if isinstance(fallback_message, str) and fallback_message.strip():
             return fallback_message.strip(), []
@@ -566,11 +578,12 @@ class ActionClarifyVisualizationRequest(Action):  # pyright: ignore
                     edits_previous_plan = bool(latest_plan_summary and outcome.edits_previous_plan)
 
                 if outcome.decision == "clarify":
-                    clarification_message, clarification_buttons = _build_metric_clarification_prompt(
+                    clarification_message, clarification_buttons = _clarification_prompt(
                         outcome.clarification_type,
                         outcome.clarification_options,
                         language,
                         outcome.message,
+                        outcome.notice,
                     )
                     dispatcher.utter_message(
                         json_message={
@@ -842,11 +855,12 @@ class ActionOneShotGenerateVisualization(LongAction):
                 decision_name = str(outcome.decision or "").strip().lower()
                 language = cast(str, request_ctx.get("language") or "en")
                 if decision_name == "clarify":
-                    clarification_message, clarification_buttons = _build_metric_clarification_prompt(
+                    clarification_message, clarification_buttons = _clarification_prompt(
                         outcome.clarification_type,
                         outcome.clarification_options,
                         language,
                         outcome.message,
+                        outcome.notice,
                     )
                     ctx.say(
                         json_message={
@@ -1060,11 +1074,12 @@ class ActionOneShotGenerateVisualization(LongAction):
                         clarification_message = outcome.message
                         clarification_buttons: List[Dict[str, str]] = []
                         if decision_name == "clarify":
-                            clarification_message, clarification_buttons = _build_metric_clarification_prompt(
+                            clarification_message, clarification_buttons = _clarification_prompt(
                                 outcome.clarification_type,
                                 outcome.clarification_options,
                                 language,
                                 outcome.message,
+                                outcome.notice,
                             )
                         ctx.say(
                             json_message={
