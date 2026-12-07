@@ -32,7 +32,7 @@ _UNITS = {
     "days": {"en": "days", "cs": "dní", "el": "ημέρες"},
     "ml": {"en": "ml"},
     "mmHg": {"en": "mmHg"},
-    "mg/dl": {"en": "mg/dl"},
+    "mmol/L": {"en": "mmol/L", "cs": "mmol/l"},
     "mg": {"en": "mg"},
 }
 
