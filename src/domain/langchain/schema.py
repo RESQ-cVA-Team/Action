@@ -958,6 +958,10 @@ class ChartSpec(BaseModel):
             raise ValueError("Chart semantics.measure is required when semantics is present.")
         time = self.semantics.time
         grouped = bool(self.semantics.splits) or (time is not None and bool(time.grain or time.periods))
+        if grouped and self.chart_type in ("PIE", "HISTOGRAM"):
+            raise ValueError(
+                f"A {self.chart_type} chart shows one whole, so it has no splits, grain or periods: make one {self.chart_type} chart per group of patients or period, with that group's filters or that period as its window."
+            )
         numeric = [entry.metric for entry in self.metrics if get_metric_data_type(entry.metric) == "Numeric"]
         if self.semantics.measure.type == "RATE" and grouped and numeric:
             raise ValueError(
