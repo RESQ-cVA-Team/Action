@@ -43,7 +43,7 @@ def test_charts(dispatcher: Any, tracker: Any, domain: Any, args: List[str], opt
     hist = Histogram(metadata=ChartMetadata(title="Hist"), data=[HistogramBin(range_start=0, range_end=1, frequency=5)], bin_count=1)
 
     # Box
-    box = BoxPlot(metadata=ChartMetadata(title="Box"), data=[BoxEntry(name="A", q1=1, median=2, q3=3, min=0, max=4)])
+    box = BoxPlot(metadata=ChartMetadata(title="Box"), data=[BoxEntry(name="A", q1=1, median=2, q3=3)])
 
     # Scatter (more points)
     scat = ScatterPlot(

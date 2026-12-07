@@ -15,10 +15,6 @@ def _chart(chart_type: str, measure: str, points: List[tuple[Any, Optional[float
 class EmptyPointTests(unittest.TestCase):
     # A period or group without cases has no value (a gap on a line); the
     # other charts leave it out instead of failing.
-    def test_a_box_plot_leaves_out_an_empty_quarter(self) -> None:
-        box = _chart("BOX", "MEDIAN", [("2025-Q3", 40.0), ("2025-Q4", 60.0), ("2026-Q1", None)])
-        self.assertEqual((box.data[0].min, box.data[0].max), (40.0, 60.0))
-
     def test_a_pie_leaves_out_an_empty_group(self) -> None:
         pie = _chart("PIE", "RATE", [("male", 55.0), ("female", 45.0), ("unknown", None)], metric="SEX")
         self.assertEqual([(s.label, s.value) for s in pie.data], [("male", 55.0), ("female", 45.0)])

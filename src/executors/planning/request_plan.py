@@ -45,6 +45,8 @@ class RequestSpec:
     # "mean" the mean (MEAN); "median" the median of a numeric metric, else case counts.
     value_mode: str = "median"
     category_views: Dict[str, CategoryView] = field(default_factory=lambda: cast(Dict[str, CategoryView], {}))
+    # A box chart: one point per row, its statistic, never the distribution.
+    one_point_per_row: bool = False
 
 
 def _collect_date_bounds(
@@ -114,6 +116,7 @@ def build_primary_request_specs(
     include_general_stats: bool = False,
     value_mode: str = "median",
     category_views: Optional[Sequence[CategoryView]] = None,
+    one_point_per_row: bool = False,
 ) -> List[RequestSpec]:
     specs: List[RequestSpec] = []
     per_metric_data_origin = any(origin is not None for origin in (metric_data_origins or []))
@@ -168,6 +171,7 @@ def build_primary_request_specs(
                         is_filter_grouped=bool(filter_dims),
                         value_mode=value_mode,
                         category_views=category_views_for([idx]),
+                        one_point_per_row=one_point_per_row,
                     )
                 )
         else:
@@ -194,6 +198,7 @@ def build_primary_request_specs(
                     is_filter_grouped=bool(filter_dims),
                     value_mode=value_mode,
                     category_views=category_views_for(range(len(metric_requests))),
+                    one_point_per_row=one_point_per_row,
                 )
             )
 

@@ -88,6 +88,7 @@
       "no_data": "There is no data for {labels}, so it is not in the chart.",
       "empty_series_left_out": "{names} has no data in this range and is left out of the chart.",
       "nothing_left": "There is no data for this chart in the period asked. Try a longer period or fewer filters.",
+      "box_without_whiskers": "The data gives each box's quartiles and median but not its lowest and highest values, so the boxes have no whiskers. A histogram shows the whole spread.",
       "request_rejected": "The data service rejected the request for {label}, so it is missing.",
       "parts_left_out": "Some of the data for {label} could not be used: {omitted} of {total} parts are missing.",
       "service_errors": "The data service reported errors for {label}, so part of it may be missing.",

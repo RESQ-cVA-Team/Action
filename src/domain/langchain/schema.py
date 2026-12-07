@@ -949,6 +949,9 @@ class ChartSpec(BaseModel):
 
     @model_validator(mode="after")
     def validate_chart_level_semantics(self) -> "ChartSpec":
+        not_numeric = [entry.metric for entry in self.metrics if get_metric_data_type(entry.metric) != "Numeric"]
+        if self.chart_type == "BOX" and not_numeric:
+            raise ValueError(f"A box plot shows the quartiles of a Numeric metric; {', '.join(not_numeric)} is not Numeric: use a BAR or PIE chart of its options.")
         if self.semantics is None:
             return self
         if self.semantics.measure is None:
