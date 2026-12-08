@@ -8,11 +8,12 @@ from typing import Any, Dict, List, Optional, Protocol, cast
 from uuid import uuid4
 
 from src.actions.i18n import resolve_language_from_tracker, translate
-from src.actions.ssot_lookup import normalize_text, resolve_catalog_candidates, resolve_metric_candidates
+from src.actions.ssot_lookup import resolve_catalog_candidates, resolve_metric_candidates
 from src.domain.langchain import schema as S
 from src.executors.analytics_center.client import AnalyticsCenterError, get_analytics_center_client
 from src.shared.ssot_loader import resolve_scope
 from src.util.logging_utils import log_context
+from src.util.names import PROVIDER_NAME_KEYS, match_by_name, names
 
 logger = logging.getLogger(__name__)
 
@@ -121,11 +122,8 @@ def _extract_provider_id(provider: Dict[str, Any]) -> Optional[int]:
 
 
 def _provider_name(provider: Dict[str, Any]) -> str:
-    for key in ("nameEnglish", "nameNative", "shortName", "name"):
-        value = provider.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
+    provider_names = names(provider, PROVIDER_NAME_KEYS)
+    return provider_names[0] if provider_names else ""
 
 
 def _is_truthy_flag(value: Any) -> bool:
@@ -382,20 +380,11 @@ def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, 
                 for provider_any in cast(List[Any], providers_any):
                     if isinstance(provider_any, dict):
                         providers_list.append(cast(Dict[str, Any], provider_any))
-            normalized = normalize_text(hospital_any)
-            exact_matches: List[Dict[str, Any]] = []
-            fuzzy_matches: List[Dict[str, Any]] = []
-            for provider_any in providers_list:
-                provider = provider_any
-                name = _provider_name(provider)
-                if not name:
-                    continue
-                provider_norm = normalize_text(name)
-                if provider_norm == normalized:
-                    exact_matches.append(provider)
-                elif normalized in provider_norm or provider_norm in normalized:
-                    fuzzy_matches.append(provider)
-            matches = exact_matches or fuzzy_matches
+            matches, candidates = match_by_name(providers_list, hospital_any, PROVIDER_NAME_KEYS)
+            if candidates:
+                listed = ", ".join(_provider_name(item) for item in candidates[:5])
+                _utter_invalid(dispatcher, translate("action.guided.hospital_name_candidates", language=language, params={"name": hospital_any.strip(), "candidates": listed}))
+                return {"guided_hospital_scope": None}
             if len(matches) == 1:
                 provider = matches[0]
                 provider_id = _extract_provider_id(provider)
@@ -526,11 +515,7 @@ def resolve_scope_to_data_origin(scope: Dict[str, Any], user_sub: str, trace_id:
             for provider_any in cast(List[Any], providers_any):
                 if isinstance(provider_any, dict):
                     providers_list.append(cast(Dict[str, Any], provider_any))
-        normalized = normalize_text(value)
-        for provider_any in providers_list:
-            provider = provider_any
-            if normalize_text(_provider_name(provider)) != normalized:
-                continue
+        for provider in match_by_name(providers_list, value, PROVIDER_NAME_KEYS)[0]:
             provider_id = _extract_provider_id(provider)
             if provider_id is not None:
                 return {"providerId": [provider_id]}

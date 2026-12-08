@@ -3,11 +3,12 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, NamedTuple, Optional, cast
 
 from src.domain.langchain import schema as S
 from src.executors.analytics_center.client import AnalyticsCenterError, get_analytics_center_client
 from src.util import env as env_util
+from src.util.names import PROVIDER_GROUP_NAME_KEYS, PROVIDER_NAME_KEYS, match_by_name, names
 
 logger = logging.getLogger(__name__)
 
@@ -166,10 +167,6 @@ class OriginScopeResolutionError(RuntimeError):
         return self.message
 
 
-def _normalize_text(value: str) -> str:
-    return " ".join((value or "").strip().lower().replace("_", " ").replace("-", " ").split())
-
-
 def _provider_id(provider: Dict[str, Any]) -> Optional[int]:
     for key in ("id", "providerId", "provider_id"):
         value = provider.get(key)
@@ -180,12 +177,17 @@ def _provider_id(provider: Dict[str, Any]) -> Optional[int]:
     return None
 
 
+class ResolvedScope(NamedTuple):
+    """A scope's data origin and, for a hospital or group the user named, its
+    official name, which labels the chart instead of the user's words."""
+
+    data_origin: Optional[S.DataOriginSpec]
+    official_name: Optional[str] = None
+
+
 def _provider_name(provider: Dict[str, Any]) -> str:
-    for key in ("nameEnglish", "nameNative", "shortName", "name"):
-        value = provider.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
+    provider_names = names(provider, PROVIDER_NAME_KEYS)
+    return provider_names[0] if provider_names else ""
 
 
 def _provider_country_code(provider: Dict[str, Any]) -> Optional[str]:
@@ -210,11 +212,8 @@ def _provider_group_id(group: Dict[str, Any]) -> Optional[int]:
 
 
 def _provider_group_name(group: Dict[str, Any]) -> str:
-    for key in ("fullName", "name", "shortName", "title"):
-        value = group.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
+    group_names = names(group, PROVIDER_GROUP_NAME_KEYS)
+    return group_names[0] if group_names else ""
 
 
 def _provider_group_country_code(group: Dict[str, Any]) -> Optional[str]:
@@ -422,29 +421,14 @@ def _search_accessible_providers_by_name(
     matched: List[Dict[str, Any]] = []
     seen_ids: set[int] = set()
     for requested in requested_names:
-        normalized = _normalize_text(requested)
-        for provider in _match_providers_by_name(providers, normalized):
+        exact, candidates = match_by_name(providers, requested, PROVIDER_NAME_KEYS)
+        for provider in exact + candidates:
             provider_id = _provider_id(provider)
             if provider_id is None or provider_id in seen_ids:
                 continue
             matched.append(provider)
             seen_ids.add(provider_id)
     return matched
-
-
-def _match_providers_by_name(providers: List[Dict[str, Any]], normalized: str) -> List[Dict[str, Any]]:
-    exact: List[Dict[str, Any]] = []
-    fuzzy: List[Dict[str, Any]] = []
-    for provider in providers:
-        name = _provider_name(provider)
-        if not name:
-            continue
-        provider_norm = _normalize_text(name)
-        if provider_norm == normalized:
-            exact.append(provider)
-        elif normalized in provider_norm or provider_norm in normalized:
-            fuzzy.append(provider)
-    return exact or fuzzy
 
 
 def _requested_provider_names(value: Any) -> List[str]:
@@ -541,7 +525,8 @@ def _resolve_mine_scope(user_sub: str, job_id: Optional[str], trace_id: str) -> 
     return None
 
 
-def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], trace_id: str) -> S.DataOriginSpec:
+def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], trace_id: str) -> tuple[S.DataOriginSpec, str]:
+    """The hospitals named, and their official names."""
     requested_names = _requested_provider_names(value)
     if not requested_names:
         raise OriginScopeResolutionError(
@@ -561,8 +546,7 @@ def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], tra
         catalog = _list_all_providers_catalog(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
         inaccessible_names: List[str] = []
         for requested in requested_names:
-            normalized = _normalize_text(requested)
-            if _match_providers_by_name(catalog, normalized):
+            if match_by_name(catalog, requested, PROVIDER_NAME_KEYS)[0]:
                 inaccessible_names.append(requested)
         if inaccessible_names:
             listed = _format_name_list(inaccessible_names)
@@ -576,18 +560,23 @@ def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], tra
         )
 
     provider_ids: List[int] = []
+    official_names: List[str] = []
     inaccessible_names = []
     unknown_names: List[str] = []
     catalog: Optional[List[Dict[str, Any]]] = None
 
     for requested in requested_names:
-        normalized = _normalize_text(requested)
-        matches = _match_providers_by_name(providers, normalized)
+        matches, candidates = match_by_name(providers, requested, PROVIDER_NAME_KEYS)
+        if candidates:
+            raise OriginScopeResolutionError(
+                f"I found no hospital named '{requested}'. Did you mean one of these?",
+                clarification_type="provider_name",
+                clarification_options=[_provider_name(item) for item in candidates[:5]],
+            )
         if not matches:
             if catalog is None:
                 catalog = _list_all_providers_catalog(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
-            catalog_matches = _match_providers_by_name(catalog, normalized)
-            if catalog_matches:
+            if match_by_name(catalog, requested, PROVIDER_NAME_KEYS)[0]:
                 inaccessible_names.append(requested)
             else:
                 unknown_names.append(requested)
@@ -609,6 +598,7 @@ def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], tra
             )
         if provider_id not in provider_ids:
             provider_ids.append(provider_id)
+            official_names.append(_provider_name(matches[0]))
 
     if inaccessible_names:
         options = [_provider_name(item) for item in providers[:5] if _provider_name(item)]
@@ -632,17 +622,17 @@ def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], tra
             clarification_type="provider_name",
         )
 
-    return S.DataOriginSpec(providerId=provider_ids)
+    return S.DataOriginSpec(providerId=provider_ids), ", ".join(official_names)
 
 
-def _resolve_provider_group_name(value: Any, user_sub: str, job_id: Optional[str], trace_id: str) -> S.DataOriginSpec:
+def _resolve_provider_group_name(value: Any, user_sub: str, job_id: Optional[str], trace_id: str) -> tuple[S.DataOriginSpec, str]:
+    """The provider group named, and its official name."""
     if not isinstance(value, str) or not value.strip():
         raise OriginScopeResolutionError(
             "I need a specific provider-group name to resolve scope.",
             clarification_type="provider_group_name",
         )
 
-    normalized = _normalize_text(value)
     groups = _list_accessible_provider_groups(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
     if not groups:
         raise OriginScopeResolutionError(
@@ -650,19 +640,13 @@ def _resolve_provider_group_name(value: Any, user_sub: str, job_id: Optional[str
             clarification_type="provider_group_name",
         )
 
-    exact: List[Dict[str, Any]] = []
-    fuzzy: List[Dict[str, Any]] = []
-    for group in groups:
-        name = _provider_group_name(group)
-        if not name:
-            continue
-        group_norm = _normalize_text(name)
-        if group_norm == normalized:
-            exact.append(group)
-        elif normalized in group_norm or group_norm in normalized:
-            fuzzy.append(group)
-
-    matches = exact or fuzzy
+    matches, candidates = match_by_name(groups, value, PROVIDER_GROUP_NAME_KEYS)
+    if candidates:
+        raise OriginScopeResolutionError(
+            f"I found no provider group named '{value.strip()}'. Did you mean one of these?",
+            clarification_type="provider_group_name",
+            clarification_options=[_provider_group_name(item) for item in candidates[:5]],
+        )
     if not matches:
         raise OriginScopeResolutionError(
             "I could not match that provider group.",
@@ -684,7 +668,7 @@ def _resolve_provider_group_name(value: Any, user_sub: str, job_id: Optional[str
             clarification_type="provider_group_name",
         )
 
-    return S.DataOriginSpec(providerGroupId=[group_id])
+    return S.DataOriginSpec(providerGroupId=[group_id]), _provider_group_name(matches[0])
 
 
 def _resolve_country_scope(value: Any, country_code: Optional[str], user_sub: str, job_id: Optional[str], trace_id: str) -> S.DataOriginSpec:
@@ -822,7 +806,7 @@ def _resolve_scope(
     job_id: Optional[str],
     trace_id: str,
     inferred_country_code: Optional[str] = None,
-) -> Optional[S.DataOriginSpec]:
+) -> ResolvedScope:
     scope_type = (scope.scope_type or "").strip().lower()
     value = scope.value
 
@@ -833,7 +817,7 @@ def _resolve_scope(
                 "I could not resolve your default hospital scope right now.",
                 clarification_type="mine",
             )
-        return resolved
+        return ResolvedScope(resolved)
 
     if scope_type == "provider_id":
         if isinstance(value, int):
@@ -857,10 +841,10 @@ def _resolve_scope(
                 f"You do not currently have access to provider {provider_id}.",
                 clarification_type="provider_id",
             )
-        return S.DataOriginSpec(providerId=[provider_id])
+        return ResolvedScope(S.DataOriginSpec(providerId=[provider_id]))
 
     if scope_type == "provider_name":
-        return _resolve_provider_name(value=value, user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+        return ResolvedScope(*_resolve_provider_name(value=value, user_sub=user_sub, job_id=job_id, trace_id=trace_id))
 
     if scope_type == "provider_group_id":
         if isinstance(value, int):
@@ -881,25 +865,25 @@ def _resolve_scope(
                 f"You do not currently have access to provider group {group_id}.",
                 clarification_type="provider_group_id",
             )
-        return S.DataOriginSpec(providerGroupId=[group_id])
+        return ResolvedScope(S.DataOriginSpec(providerGroupId=[group_id]))
 
     if scope_type == "country_code":
-        return _resolve_country_scope(
+        return ResolvedScope(_resolve_country_scope(
             value=value,
             country_code=scope.country_code or inferred_country_code,
             user_sub=user_sub,
             job_id=job_id,
             trace_id=trace_id,
-        )
+        ))
 
     if scope_type == "country_average":
-        return _resolve_country_scope(
+        return ResolvedScope(_resolve_country_scope(
             value=value,
             country_code=scope.country_code or inferred_country_code,
             user_sub=user_sub,
             job_id=job_id,
             trace_id=trace_id,
-        )
+        ))
 
     if scope_type == "all_accessible":
         providers = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
@@ -909,11 +893,11 @@ def _resolve_scope(
             if provider_id is not None and provider_id not in provider_ids:
                 provider_ids.append(provider_id)
         if not provider_ids:
-            return None
-        return S.DataOriginSpec(providerId=provider_ids)
+            return ResolvedScope(None)
+        return ResolvedScope(S.DataOriginSpec(providerId=provider_ids))
 
     if scope_type == "provider_group_name":
-        return _resolve_provider_group_name(value=value, user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+        return ResolvedScope(*_resolve_provider_group_name(value=value, user_sub=user_sub, job_id=job_id, trace_id=trace_id))
 
     raise OriginScopeResolutionError(
         f"Unsupported origin scope type: {scope_type}",
@@ -950,13 +934,15 @@ def _resolve_metric_origin(
 
     if scope_ref is not None:
         try:
-            resolved_data_origin = _resolve_scope(
+            resolved_data_origin, official_name = _resolve_scope(
                 scope=scope_ref,
                 user_sub=user_sub,
                 job_id=job_id,
                 trace_id=trace_id,
                 inferred_country_code=inferred_country_code,
             )
+            if official_name:
+                scope_ref = scope_ref.model_copy(update={"label": official_name})
         except OriginScopeResolutionError:
             if not fail_open_for_metric:
                 raise

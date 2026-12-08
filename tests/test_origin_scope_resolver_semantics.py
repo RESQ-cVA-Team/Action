@@ -21,7 +21,7 @@ class OriginScopeResolverSemanticsTests(unittest.TestCase):
         )
         resolved_origin = S.DataOriginSpec(providerId=[1853])
 
-        with patch.object(origin_scope_resolver, "_resolve_scope", return_value=resolved_origin):
+        with patch.object(origin_scope_resolver, "_resolve_scope", return_value=origin_scope_resolver.ResolvedScope(resolved_origin)):
             resolved = origin_scope_resolver._resolve_metric_origin(
                 metric,
                 default_scope=None,
@@ -126,7 +126,7 @@ class OriginScopeResolverSemanticsTests(unittest.TestCase):
                 trace_id="trace-provider-id-accept",
             )
 
-        self.assertEqual(resolved.provider_id, [1853])
+        self.assertEqual(resolved.data_origin.provider_id if resolved.data_origin else None, [1853])
 
     def test_resolve_scope_provider_group_id_rejects_inaccessible_group(self) -> None:
         class FakeClient:
@@ -157,7 +157,7 @@ class OriginScopeResolverSemanticsTests(unittest.TestCase):
                 trace_id="trace-group-id-accept",
             )
 
-        self.assertEqual(resolved.provider_group_id, [42])
+        self.assertEqual(resolved.data_origin.provider_group_id if resolved.data_origin else None, [42])
 
     def test_search_accessible_providers_by_name_stops_after_exact_match(self) -> None:
         calls = []

@@ -66,6 +66,7 @@
       "mine_scope_unknown": "Právě se mi nepodařilo určit váš výchozí rozsah nemocnice. Zadejte název nemocnice, kód země nebo group ID.",
       "mine_scope_not_found": "Nepodařilo se mi určit váš výchozí rozsah nemocnice z 'mine'. Zadejte název nemocnice, kód země nebo group ID.",
       "hospital_name_ambiguous": "Našel jsem více nemocnic odpovídajících tomuto názvu. Buďte prosím konkrétnější.",
+      "hospital_name_candidates": "Nemocnici s názvem {name} jsem nenašel. Myslíte jednu z těchto: {candidates}?",
       "hospital_scope_invalid": "Nepodařilo se mi určit rozsah nemocnice. Uveďte kód země, název nemocnice, group ID nemocnice nebo řekněte all hospitals.",
       "all_hospitals_label": "Všechny nemocnice",
       "prompt_stroke_type": "Nepodařilo se mi přiřadit tento typ mrtvice. Zadejte platný typ mrtvice nebo krok přeskočte.",
