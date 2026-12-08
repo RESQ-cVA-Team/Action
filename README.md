@@ -42,12 +42,15 @@ The dev container definition is in `.devcontainer/Dockerfile`.
 
 ## Production (Workflow-built image)
 
-GitHub workflows build and publish Action images to GHCR.
+CI builds an image for every commit on `main` once its tests pass, and Trivy scans it. A release tag `vX.Y.Z` gives that same image the version; nothing is rebuilt.
 
-Typical tags:
+Tags:
 
-- `ghcr.io/<org>/action:latest`
-- `ghcr.io/<org>/action:<git-sha>`
+- `ghcr.io/<org>/action:X.Y.Z`: a release
+- `ghcr.io/<org>/action:sha-<commit>`: the build of one commit
+- `ghcr.io/<org>/action:main`: the latest build of `main`
+
+The deployment sets `ACTION_VERSION` to the release it runs; `/version` reports it with the commit, build date and SSOT commit baked into the image.
 
 Run example:
 
@@ -62,7 +65,7 @@ docker run --rm -p 5055:5055 \
   -e LLM_PROVIDER=openai \
   -e LLM_MODEL=gpt-4o-mini \
   -e LLM_API_KEY=<llm-api-key> \
-  ghcr.io/<org>/action:latest
+  ghcr.io/<org>/action:X.Y.Z
 ```
 
 ## Prompt Contract Test Runs
