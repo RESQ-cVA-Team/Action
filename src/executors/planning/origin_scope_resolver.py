@@ -483,7 +483,8 @@ def _list_accessible_provider_groups(user_sub: str, job_id: Optional[str], trace
     return out[:_MAX_PROVIDER_IDS]
 
 
-def _resolve_mine_scope(user_sub: str, job_id: Optional[str], trace_id: str) -> Optional[S.DataOriginSpec]:
+def _current_scope(user_sub: str, job_id: Optional[str], trace_id: str) -> Optional[S.DataOriginSpec]:
+    """The hospital or group the user's analytics-centre account has selected as theirs."""
     client = get_analytics_center_client()
     try:
         scope = client.resolve_my_default_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id, raise_on_error=True)
@@ -501,6 +502,33 @@ def _resolve_mine_scope(user_sub: str, job_id: Optional[str], trace_id: str) -> 
         return S.DataOriginSpec(providerGroupId=[provider_group_id_any])
 
     return None
+
+
+# An account without a hospital of its own is offered the hospitals it can see
+# as buttons, up to this many; with more it is asked to name one.
+_MINE_OPTIONS_MAX = 10
+
+
+def resolve_mine_scope(user_sub: str, job_id: Optional[str], trace_id: str) -> S.DataOriginSpec:
+    """The user's own hospital ("mine"). An account without one is asked which
+    hospital it means, or told it can see none."""
+    current = _current_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+    if current is not None:
+        return current
+    providers = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+    hospital_names = sorted({name for name in (_provider_name(provider) for provider in providers) if name})
+    if not hospital_names:
+        raise OriginScopeResolutionError(
+            "The account has no hospital selected as its own and can see no hospitals.",
+            reason="no_hospital_access",
+            notice=Notice(key="action.scope.no_hospital_access"),
+        )
+    raise OriginScopeResolutionError(
+        "The account has no hospital selected as its own.",
+        clarification_type="provider_name",
+        clarification_options=hospital_names if len(hospital_names) <= _MINE_OPTIONS_MAX else [],
+        notice=Notice(key="action.scope.no_hospital_selected"),
+    )
 
 
 def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], trace_id: str) -> tuple[S.DataOriginSpec, str]:
@@ -752,7 +780,7 @@ def _infer_country_code_from_data_origin(data_origin: S.DataOriginSpec, user_sub
 
 
 def _infer_user_country_code(user_sub: str, job_id: Optional[str], trace_id: str) -> Optional[str]:
-    mine_scope = _resolve_mine_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+    mine_scope = _current_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
     if mine_scope is None:
         return None
     return _infer_country_code_from_data_origin(data_origin=mine_scope, user_sub=user_sub, job_id=job_id, trace_id=trace_id)
@@ -769,13 +797,7 @@ def _resolve_scope(
     value = scope.value
 
     if scope_type == "mine":
-        resolved = _resolve_mine_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
-        if resolved is None:
-            raise OriginScopeResolutionError(
-                "I could not resolve your default hospital scope right now.",
-                clarification_type="mine",
-            )
-        return ResolvedScope(resolved)
+        return ResolvedScope(resolve_mine_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id))
 
     if scope_type == "provider_id":
         if isinstance(value, int):

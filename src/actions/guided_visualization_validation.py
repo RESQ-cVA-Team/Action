@@ -10,7 +10,8 @@ from uuid import uuid4
 from src.actions.i18n import resolve_language_from_tracker, translate
 from src.actions.ssot_lookup import resolve_catalog_candidates, resolve_metric_candidates
 from src.domain.langchain import schema as S
-from src.executors.analytics_center.client import AnalyticsCenterError, get_analytics_center_client
+from src.executors.analytics_center.client import get_analytics_center_client
+from src.executors.planning.origin_scope_resolver import OriginScopeResolutionError, resolve_mine_scope
 from src.shared.ssot_loader import resolve_scope
 from src.util.logging_utils import log_context
 from src.util.names import PROVIDER_NAME_KEYS, match_by_name, names
@@ -126,16 +127,6 @@ def _provider_name(provider: Dict[str, Any]) -> str:
     return provider_names[0] if provider_names else ""
 
 
-def _is_truthy_flag(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, int):
-        return value != 0
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "yes", "y", "on"}
-    return False
-
-
 def _job_id_from_tracker(tracker: TrackerLike) -> Optional[str]:
     """The job id Webapp minted for this turn, from the callback URL. The
     analytics-centre client refuses a call without one since the senderId
@@ -146,72 +137,22 @@ def _job_id_from_tracker(tracker: TrackerLike) -> Optional[str]:
     return _extract_webapp_job_id(callback_url) if callback_url else None
 
 
-def _resolve_mine_scope(user_sub: str, trace_id: str, job_id: Optional[str] = None) -> Optional[str]:
-    """Resolve personal scope ('mine') to a concrete provider scope when possible.
+def _mine_scope(user_sub: str, trace_id: str, job_id: Optional[str]) -> str:
+    """The user's own hospital as a guided scope; raises OriginScopeResolutionError saying why it is unknown."""
+    origin = resolve_mine_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+    if origin.provider_id:
+        return _json_scope("provider_id", origin.provider_id[0])
+    return _json_scope("group_id", cast(List[int], origin.provider_group_id)[0])
 
-    Strategy:
-    - Use analytics-center /myself settings first (currentProvider/currentProviderGroup).
-    - If exactly one provider is visible for the user, use it.
-    - Else, look for an explicitly flagged default/current provider.
-    - Otherwise, return None and let the caller request clarification.
-    """
 
-    client = get_analytics_center_client()
-    default_scope = client.resolve_my_default_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id, raise_on_error=False)
-    if isinstance(default_scope, dict):
-        provider_id_any = default_scope.get("provider_id")
-        if isinstance(provider_id_any, int):
-            return _json_scope("provider_id", provider_id_any)
-
-        provider_group_id_any = default_scope.get("provider_group_id")
-        if isinstance(provider_group_id_any, int):
-            return _json_scope("group_id", provider_group_id_any)
-
-    page = client.list_providers(user_sub=user_sub, job_id=job_id, user=user_sub, limit=200, offset=0, trace_id=trace_id, raise_on_error=False)
-    if not page:
-        page = client.list_providers(user_sub=user_sub, job_id=job_id, limit=200, offset=0, trace_id=trace_id, raise_on_error=False)
-    providers_any: Any = page.get("results", []) if isinstance(page, dict) else []
-    providers: List[Dict[str, Any]] = []
-    if isinstance(providers_any, list):
-        for provider_any in cast(List[Any], providers_any):
-            if isinstance(provider_any, dict):
-                providers.append(cast(Dict[str, Any], provider_any))
-
-    if not providers:
-        return None
-
-    if len(providers) == 1:
-        provider = providers[0]
-        provider_id = _extract_provider_id(provider)
-        label = _provider_name(provider)
-        if provider_id is not None:
-            return _json_scope("provider_id", provider_id, label=label)
-        if label:
-            return _json_scope("hospital_name", label, label=label)
-        return None
-
-    default_flag_keys = (
-        "isDefault",
-        "default",
-        "isPrimary",
-        "primary",
-        "isCurrent",
-        "current",
-        "selected",
-        "isUserProvider",
-        "isMine",
-    )
-    flagged = [p for p in providers if any(_is_truthy_flag(p.get(key)) for key in default_flag_keys)]
-    if len(flagged) == 1:
-        provider = flagged[0]
-        provider_id = _extract_provider_id(provider)
-        label = _provider_name(provider)
-        if provider_id is not None:
-            return _json_scope("provider_id", provider_id, label=label)
-        if label:
-            return _json_scope("hospital_name", label, label=label)
-
-    return None
+def _utter_scope_error(dispatcher: DispatcherLike, exc: OriginScopeResolutionError, language: str) -> None:
+    """Why the user's own hospital is unknown, with a button per hospital offered that fills the scope with it."""
+    text = translate(exc.notice.key, language=language, params=exc.notice.params) if exc.notice is not None else exc.message
+    buttons = [
+        {"title": name, "payload": "/provide_guided_hospital_scope" + json.dumps({"hospital_name": name}, ensure_ascii=False)}
+        for name in exc.clarification_options
+    ]
+    dispatcher.utter_message(text=text, buttons=buttons)
 
 
 def _json_scope(scope_type: str, value: Any, label: Optional[str] = None) -> str:
@@ -337,33 +278,10 @@ def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, 
                     },
                 )
                 try:
-                    mine_scope = _resolve_mine_scope(user_sub=user_sub, trace_id=trace_id, job_id=job_id)
-                except AnalyticsCenterError as exc:
-                    details = exc.details if isinstance(exc.details, dict) else {}
-                    proxy_any = details.get("proxy")
-                    proxy_info = cast(Dict[str, Any], proxy_any) if isinstance(proxy_any, dict) else {}
-                    reason_any = proxy_info.get("reason")
-                    reason = reason_any.strip() if isinstance(reason_any, str) and reason_any.strip() else ""
-
-                    if exc.status_code == 401 or "cached user access token" in reason.lower() or "user token unavailable" in reason.lower():
-                        _utter_invalid(
-                            dispatcher,
-                            translate("action.guided.mine_scope_auth_unavailable", language=language),
-                        )
-                        return {"guided_hospital_scope": None}
-
-                    _utter_invalid(
-                        dispatcher,
-                        translate("action.guided.mine_scope_unknown", language=language),
-                    )
+                    return {"guided_hospital_scope": _mine_scope(user_sub=user_sub, trace_id=trace_id, job_id=job_id)}
+                except OriginScopeResolutionError as exc:
+                    _utter_scope_error(dispatcher, exc, language)
                     return {"guided_hospital_scope": None}
-                if mine_scope is not None:
-                    return {"guided_hospital_scope": mine_scope}
-                _utter_invalid(
-                    dispatcher,
-                    translate("action.guided.mine_scope_not_found", language=language),
-                )
-                return {"guided_hospital_scope": None}
 
         country_any = entities.get("country_code") or entities.get("countryCode") or entities.get("country")
         if isinstance(country_any, str) and country_any.strip():
