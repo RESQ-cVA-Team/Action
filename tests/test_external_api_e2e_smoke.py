@@ -8,8 +8,6 @@ from src.domain.langchain.schema import (
     AnalysisSemanticsSpec,
     ChartSpec,
     DataOriginSpec,
-    DateFilter,
-    AndFilter,
     MeasureSemanticsSpec,
     MetricSpec,
     TimeRange,
@@ -97,12 +95,6 @@ class ExternalApiE2ESmokeTests(unittest.TestCase):
                 ChartSpec(
                     chart_type="LINE",
                     metrics=[MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerGroupId=[289]))],
-                    filters=AndFilter(
-                        and_=[
-                            DateFilter(operator="GE", value="2023-01-01"),
-                            DateFilter(operator="LE", value="2023-12-31"),
-                        ]
-                    ),
                     semantics=AnalysisSemanticsSpec(
                         intent="TREND",
                         measure=MeasureSemanticsSpec(type="MEAN"),

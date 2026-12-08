@@ -2,7 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from src.domain.langchain.schema import ChartSpec, CohortSpec, GroupBySex, MetricSpec, SexFilter, StatisticalTestSpec
+from src.domain.langchain.schema import ChartSpec, CohortSpec, GroupBySex, MetricSpec, SexFilter, StatisticalTestSpec, TimeRange, ValueSpec
 
 
 class SemanticIntentSchemaTests(unittest.TestCase):
@@ -107,11 +107,21 @@ class SemanticIntentSchemaTests(unittest.TestCase):
 
         self.assertIn("do not support group_by", str(err.exception))
 
-    def test_a_cohort_keeps_patients_and_a_period_by_its_filters(self) -> None:
+    def test_a_cohort_keeps_patients_by_its_filters_and_a_period_by_its_period(self) -> None:
         cohort = CohortSpec.model_validate({"metric": "DTN", "filters": [{"type": "SexFilter", "value": "female"}]})
         self.assertEqual(cohort.filters, SexFilter(value="FEMALE"))
-        period = CohortSpec.model_validate({"metric": "DTN", "filters": {"type": "DateFilter", "operator": "GE", "value": "2025-10-01"}})
-        self.assertIsNotNone(period.filters)
+        quarter = CohortSpec.model_validate({"metric": "DTN", "period": {"start_date": "2025-10-01", "end_date": "2025-12-31"}})
+        self.assertEqual(quarter.period, TimeRange(start_date="2025-10-01", end_date="2025-12-31"))
+
+    def test_dates_are_never_a_filter(self) -> None:
+        dates = {"type": "DateFilter", "operator": "GE", "value": "2025-01-01"}
+        for model, data in (
+            (CohortSpec, {"metric": "DTN", "filters": dates}),
+            (ValueSpec, {"metric": "DTN", "measure": {"type": "MEDIAN"}, "filters": dates}),
+            (ChartSpec, {"chart_type": "BAR", "metrics": [{"metric": "DTN"}], "filters": dates}),
+        ):
+            with self.assertRaises(ValidationError):
+                model.model_validate(data)
 
 
 if __name__ == "__main__":

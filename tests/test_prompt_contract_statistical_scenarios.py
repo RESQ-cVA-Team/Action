@@ -1,6 +1,6 @@
 import unittest
 
-from src.domain.langchain.schema import AnalysisPlan, AndFilter, CohortSpec, DataOriginSpec, DateFilter, StatisticalTestSpec
+from src.domain.langchain.schema import AnalysisPlan, CohortSpec, DataOriginSpec, StatisticalTestSpec, TimeRange
 
 from tests.prompt_contract_harness import load_scenarios, run_orchestrator
 
@@ -14,12 +14,7 @@ def _make_mw_plan() -> AnalysisPlan:
                     CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerGroupId=[289])),
                     CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerGroupId=[252])),
                 ],
-                filters=AndFilter(
-                    and_=[
-                        DateFilter(operator="GE", value="2023-01-01"),
-                        DateFilter(operator="LE", value="2023-12-31"),
-                    ]
-                ),
+                period=TimeRange(start_date="2023-01-01", end_date="2023-12-31"),
             )
         ]
     )

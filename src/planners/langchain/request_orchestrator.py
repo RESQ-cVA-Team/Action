@@ -1685,8 +1685,8 @@ def _extract_semantic_scopes(entities: Dict[str, Any]) -> List[OriginScopeSpec]:
 
 def _cohort(metric: Optional[CohortSpec]) -> Optional[Dict[str, Any]]:
     """The data a test entry is drawn from: its data origin, else its scope, as
-    the resolver reads it, and the patients its filters keep. A label names
-    nothing."""
+    the resolver reads it, the patients its filters keep and its own period.
+    A label names nothing."""
     if metric is None:
         return None
     if metric.data_origin is not None:
@@ -1696,7 +1696,8 @@ def _cohort(metric: Optional[CohortSpec]) -> Optional[Dict[str, Any]]:
     else:
         source = {}
     filters = metric.filters.model_dump(exclude_none=True) if metric.filters is not None else None
-    return {**source, "filters": filters} if source or filters is not None else None
+    period = metric.period.model_dump() if metric.period is not None else None
+    return {**source, "filters": filters, "period": period} if source or filters is not None or period is not None else None
 
 
 def _has_distinct_metric_cohorts(metric_a: Optional[CohortSpec], metric_b: Optional[CohortSpec]) -> bool:

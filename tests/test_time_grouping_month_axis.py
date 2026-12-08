@@ -7,20 +7,14 @@ from src.executors.planning.query_compiler import compile_chart_grouping
 
 
 class TimeGroupingMonthAxisTests(unittest.TestCase):
-    def test_compile_chart_grouping_derives_month_periods_from_date_filters(self) -> None:
+    def test_compile_chart_grouping_derives_month_periods_from_the_window(self) -> None:
         chart = S.ChartSpec(
             chart_type="LINE",
             metrics=[S.MetricSpec(metric="DTN")],
             semantics=S.AnalysisSemanticsSpec(
                 intent="TREND",
                 measure=S.MeasureSemanticsSpec(type="MEAN"),
-                time=S.TimeSemanticsSpec(grain="MONTH"),
-            ),
-            filters=S.AndFilter(
-                and_=[
-                    S.DateFilter(type="DateFilter", operator="GE", value="2022-10-01"),
-                    S.DateFilter(type="DateFilter", operator="LE", value="2023-09-30"),
-                ]
+                time=S.TimeSemanticsSpec(grain="MONTH", window=S.TimeRange(start_date="2022-10-01", end_date="2023-09-30")),
             ),
         )
 

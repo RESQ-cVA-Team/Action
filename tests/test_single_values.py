@@ -53,10 +53,6 @@ class ValueSpecTests(unittest.TestCase):
             ValueSpec.model_validate({"metric": "IMAGING_TYPE", "measure": {"type": "COUNT"}})
         ValueSpec.model_validate({"metric": "IMAGING_TYPE", "categories": ["ct"], "measure": {"type": "COUNT"}})
 
-    def test_dates_go_in_the_period(self) -> None:
-        with self.assertRaisesRegex(ValueError, "period"):
-            _value(filters={"type": "DateFilter", "operator": "GE", "value": "2025-01-01"})
-
     def test_a_plan_has_values_or_charts(self) -> None:
         chart = {"chart_type": "LINE", "metrics": [{"metric": "DTN"}], "semantics": {"intent": "TREND", "measure": {"type": "MEDIAN"}}}
         with self.assertRaisesRegex(ValueError, "either with values"):

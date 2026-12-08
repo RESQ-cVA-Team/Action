@@ -1,6 +1,6 @@
 import pytest
 
-from src.domain.graphql.request import DataOrigin, MetricRequest, MetricType
+from src.domain.graphql.request import DataOrigin, MetricRequest, MetricType, TimePeriod
 from src.executors.planning.request_plan import CategoryView, build_primary_request_specs
 
 
@@ -18,6 +18,7 @@ def test_build_primary_request_specs_requires_explicit_chart_data_origin() -> No
             combos_list=[tuple()],
             batched_time_enabled=False,
             batched_time_periods=[],
+            time_period=TimePeriod(),
             include_metric_alias=False,
             group_by_field=None,
             data_origin=None,
@@ -37,6 +38,7 @@ def test_build_primary_request_specs_uses_explicit_chart_data_origin() -> None:
         combos_list=[tuple()],
         batched_time_enabled=False,
         batched_time_periods=[],
+        time_period=TimePeriod(),
         include_metric_alias=False,
         group_by_field=None,
         data_origin=DataOrigin(providerGroupId=[99]),
@@ -59,6 +61,7 @@ def test_build_primary_request_specs_keeps_category_detail_out_of_graphql_reques
         combos_list=[tuple()],
         batched_time_enabled=False,
         batched_time_periods=[],
+        time_period=TimePeriod(),
         include_metric_alias=False,
         group_by_field=None,
         data_origin=DataOrigin(providerGroupId=[99]),
@@ -80,6 +83,7 @@ def test_build_primary_request_specs_requires_explicit_per_metric_origin() -> No
             combos_list=[tuple()],
             batched_time_enabled=False,
             batched_time_periods=[],
+            time_period=TimePeriod(),
             include_metric_alias=False,
             group_by_field=None,
             data_origin=None,
@@ -99,6 +103,7 @@ def test_build_primary_request_specs_uses_explicit_per_metric_origin() -> None:
         combos_list=[tuple()],
         batched_time_enabled=False,
         batched_time_periods=[],
+        time_period=TimePeriod(),
         include_metric_alias=False,
         group_by_field=None,
         data_origin=None,
@@ -124,6 +129,7 @@ def test_build_primary_request_specs_keeps_category_detail_per_metric_origin() -
         combos_list=[tuple()],
         batched_time_enabled=False,
         batched_time_periods=[],
+        time_period=TimePeriod(),
         include_metric_alias=False,
         group_by_field=None,
         include_general_stats=False,
@@ -144,6 +150,7 @@ def test_build_primary_request_specs_rejects_one_metric_plotted_two_ways_in_one_
             combos_list=[tuple()],
             batched_time_enabled=False,
             batched_time_periods=[],
+            time_period=TimePeriod(),
             include_metric_alias=False,
             group_by_field=None,
             data_origin=DataOrigin(providerGroupId=[99]),

@@ -10,8 +10,6 @@ from src.domain.graphql.request import (
     MetricRequest,
     TimePeriod,
 )
-from src.domain.graphql.request import DateFilter as GQLDateFilter
-from src.domain.graphql.request import LogicalFilter as GQLLogicalFilter
 from src.domain.graphql.ssot_enums import GroupByType
 from src.executors.planning.query_compiler import Dimension
 
@@ -49,35 +47,6 @@ class RequestSpec:
     one_point_per_row: bool = False
 
 
-def _collect_date_bounds(
-    filter_obj: Optional[Any],
-) -> tuple[Optional[str], Optional[str]]:
-    if filter_obj is None:
-        return None, None
-
-    min_start: Optional[str] = None
-    max_end: Optional[str] = None
-
-    def visit(node: Any) -> None:
-        nonlocal min_start, max_end
-        if isinstance(node, GQLLogicalFilter):
-            for child in node.children:
-                visit(child)
-            return
-        if isinstance(node, GQLDateFilter) and node.property == "DISCHARGE_DATE":
-            op = node.operator.value
-            val = node.value
-            if op in ("GE", "GT"):
-                if min_start is None or val < min_start:
-                    min_start = val
-            if op in ("LE", "LT"):
-                if max_end is None or val > max_end:
-                    max_end = val
-
-    visit(filter_obj)
-    return min_start, max_end
-
-
 def _build_case_filter(chart_filter: Optional[Any], filter_dims: List[Dimension], combo: tuple[Any, ...]) -> tuple[Optional[Any], List[str]]:
     combo_filters: List[Any] = []
     label_parts: List[str] = []
@@ -109,6 +78,7 @@ def build_primary_request_specs(
     combos_list: List[tuple[Any, ...]],
     batched_time_enabled: bool,
     batched_time_periods: List[TimePeriod],
+    time_period: TimePeriod,
     include_metric_alias: bool,
     group_by_field: Optional[str],
     metric_scope_labels: Optional[Sequence[Optional[str]]] = None,
@@ -134,12 +104,7 @@ def build_primary_request_specs(
     for combo in combos_list:
         case_filter, label_parts = _build_case_filter(chart_filter, filter_dims, combo)
 
-        req_time_period: TimePeriod | List[TimePeriod]
-        if batched_time_enabled and batched_time_periods:
-            req_time_period = batched_time_periods
-        else:
-            start_bound, end_bound = _collect_date_bounds(case_filter)
-            req_time_period = TimePeriod(startDate=start_bound, endDate=end_bound)
+        req_time_period: TimePeriod | List[TimePeriod] = batched_time_periods if batched_time_enabled else time_period
 
         if per_metric_data_origin:
             for idx, metric_request in enumerate(metric_requests):

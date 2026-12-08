@@ -6,10 +6,8 @@ from src.domain.langchain.schema import (
     CohortSpec,
     AnalysisPlan,
     AnalysisSemanticsSpec,
-    AndFilter,
     ChartSpec,
     DataOriginSpec,
-    DateFilter,
     MeasureSemanticsSpec,
     MetricSpec,
     OriginScopeSpec,
@@ -17,6 +15,7 @@ from src.domain.langchain.schema import (
     SplitSpec,
     StatisticalTestSpec,
     StrokeFilter,
+    TimeRange,
 )
 from src.planners.langchain.request_orchestrator import (
     VisualizationRequestOutcome,
@@ -392,14 +391,14 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
     def test_proceeds_for_periods_as_cohorts(self) -> None:
         origin = DataOriginSpec(providerId=[279])
 
-        def period(start: str, end: str) -> AndFilter:
-            return AndFilter(and_=[DateFilter(operator="GE", value=start), DateFilter(operator="LE", value=end)])
+        def period(start: str, end: str) -> TimeRange:
+            return TimeRange(start_date=start, end_date=end)
 
         for question, dates, periods in (
             ("Compare my DTN for Q4 2025 and Q1 2026 using a Mann-Whitney U test", ["Q4 2025", "Q1 2026"], [("2025-10-01", "2025-12-31"), ("2026-01-01", "2026-03-31")]),
             ("Compare DTN for 2025 and 2026 using Mann-Whitney U", ["2025", "2026"], [("2025-01-01", "2025-12-31"), ("2026-01-01", "2026-12-31")]),
         ):
-            cohorts = [CohortSpec(metric="DTN", data_origin=origin, filters=period(start, end)) for start, end in periods]
+            cohorts = [CohortSpec(metric="DTN", data_origin=origin, period=period(start, end)) for start, end in periods]
             plan = AnalysisPlan(statistical_tests=[StatisticalTestSpec(test_type="MANN_WHITNEY_U_TEST", metrics=cohorts)])
             with (
                 patch(

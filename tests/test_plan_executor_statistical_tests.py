@@ -16,10 +16,8 @@ from src.domain.langchain.schema import (
     CohortSpec,
     AnalysisPlan,
     AnalysisSemanticsSpec,
-    AndFilter,
     ChartSpec,
     DataOriginSpec,
-    DateFilter,
     GroupBySex,
     MeasureSemanticsSpec,
     MetricSpec,
@@ -27,6 +25,7 @@ from src.domain.langchain.schema import (
     SexFilter,
     SplitSpec,
     StatisticalTestSpec,
+    TimeRange,
 )
 from src.executors.orchestration import plan_executor
 from src.executors.planning.query_compiler import CompiledBatch, CompiledChartGrouping
@@ -182,12 +181,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         test = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1]))],
-            filters=AndFilter(
-                and_=[
-                    DateFilter(operator="GE", value="2023-01-01"),
-                    DateFilter(operator="LE", value="2023-12-31"),
-                ]
-            ),
+            period=TimeRange(start_date="2023-01-01", end_date="2023-12-31"),
         )
 
         with self.assertRaises(plan_executor.VisualizationExecutionError) as err:
@@ -210,7 +204,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 CohortSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="mine", label="Male")),
                 CohortSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="provider_name", value="Hospital 1", label="Female")),
             ],
-            filters=AndFilter(and_=[DateFilter(operator="GE", value="2023-01-01"), DateFilter(operator="LE", value="2023-12-31")]),
+            period=TimeRange(start_date="2023-01-01", end_date="2023-12-31"),
         )
 
         with self.assertRaises(plan_executor.VisualizationExecutionError) as err:
@@ -220,14 +214,13 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
 
     def test_mann_whitney_compares_groups_of_patients_by_their_filters(self) -> None:
         origin = DataOriginSpec(providerId=[1])
-        dates = [DateFilter(operator="GE", value="2025-01-01"), DateFilter(operator="LE", value="2025-12-31")]
         test = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
                 CohortSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="mine", label="My hospital"), filters=SexFilter(value="MALE")),
                 CohortSpec(metric="DTN", data_origin=origin, origin_scope=OriginScopeSpec(scopeType="mine", label="My hospital"), filters=SexFilter(value="FEMALE")),
             ],
-            filters=AndFilter(and_=dates),
+            period=TimeRange(start_date="2025-01-01", end_date="2025-12-31"),
         )
         result = StatisticalTestResult(test_type="MANN_WHITNEY_U_TEST", status="success", details={"cohort_a_size": 10, "cohort_b_size": 12})
 
@@ -240,10 +233,9 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         sent = query.call_args.kwargs
         self.assertEqual((sent["label_a"], sent["label_b"]), ("My hospital, sex = male", "My hospital, sex = female"))
         for key, sex in (("cohort_filter_a", "MALE"), ("cohort_filter_b", "FEMALE")):
-            children = plan_executor._serialize_case_filter_input(sent[key])["node"]["children"]
-            leaves = [child["leaf"] for child in children if "leaf" in child] + [leaf["leaf"] for child in children if "node" in child for leaf in child["node"]["children"]]
-            self.assertIn({"enumCaseFilter": {"sexType": {"values": [sex], "contains": True}}}, leaves)
-            self.assertEqual(sum("dateCaseFilter" in leaf for leaf in leaves), 2)
+            self.assertEqual(plan_executor._serialize_case_filter_input(sent[key]), {"leaf": {"enumCaseFilter": {"sexType": {"values": [sex], "contains": True}}}})
+        self.assertEqual(sent["time_period_payload_a"], sent["time_period_payload_b"])
+        self.assertEqual(sent["time_period_payload_a"], {"startDate": "2025-01-01", "endDate": "2025-12-31"})
 
     def test_mann_whitney_returns_clarification_when_no_cohort_rows_exist(self) -> None:
         test = StatisticalTestSpec(
@@ -252,12 +244,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
                 CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
             ],
-            filters=AndFilter(
-                and_=[
-                    DateFilter(operator="GE", value="2023-01-01"),
-                    DateFilter(operator="LE", value="2023-12-31"),
-                ]
-            ),
+            period=TimeRange(start_date="2023-01-01", end_date="2023-12-31"),
         )
 
         with (
@@ -355,12 +342,6 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                         MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
                         MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
                     ],
-                    filters=AndFilter(
-                        and_=[
-                            DateFilter(operator="GE", value="2023-01-01"),
-                            DateFilter(operator="LE", value="2023-12-31"),
-                        ]
-                    ),
                 )
             ]
         )
@@ -387,6 +368,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                             combos_list=[tuple()],
                             batched_time_enabled=False,
                             batched_time_periods=[],
+                            time_period=TimePeriod(),
                         )
                     ],
                 ),
@@ -478,12 +460,6 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                         MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
                         MetricSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
                     ],
-                    filters=AndFilter(
-                        and_=[
-                            DateFilter(operator="GE", value="2023-01-01"),
-                            DateFilter(operator="LE", value="2023-12-31"),
-                        ]
-                    ),
                 )
             ]
         )
@@ -541,6 +517,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                             combos_list=[tuple()],
                             batched_time_enabled=False,
                             batched_time_periods=[],
+                            time_period=TimePeriod(),
                         )
                     ],
                 ),
@@ -632,6 +609,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 combos_list=[tuple()],
                 batched_time_enabled=False,
                 batched_time_periods=[],
+                time_period=TimePeriod(),
             ),
             CompiledBatch(
                 server_groupby="DISCHARGE_DATE",
@@ -639,6 +617,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 combos_list=[tuple()],
                 batched_time_enabled=True,
                 batched_time_periods=[],
+                time_period=TimePeriod(),
             ),
         ]
 
@@ -695,15 +674,15 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         self.assertIn(Notice(key="action.notes.nothing_left"), response.warnings)
 
     def test_periods_as_cohorts_get_their_own_time_periods(self) -> None:
-        def period(start: str, end: str) -> AndFilter:
-            return AndFilter(and_=[DateFilter(operator="GE", value=start), DateFilter(operator="LE", value=end)])
+        def period(start: str, end: str) -> TimeRange:
+            return TimeRange(start_date=start, end_date=end)
 
         origin = DataOriginSpec(providerId=[279])
         test = StatisticalTestSpec(
             test_type="MANN_WHITNEY_U_TEST",
             metrics=[
-                CohortSpec(metric="DTN", data_origin=origin, filters=period("2025-10-01", "2025-12-31")),
-                CohortSpec(metric="DTN", data_origin=origin, filters=period("2026-01-01", "2026-03-31")),
+                CohortSpec(metric="DTN", data_origin=origin, period=period("2025-10-01", "2025-12-31")),
+                CohortSpec(metric="DTN", data_origin=origin, period=period("2026-01-01", "2026-03-31")),
             ],
         )
         plan_executor._validate_statistical_tests_readiness(AnalysisPlan(statistical_tests=[test]), trace_id="trace-1")
@@ -734,12 +713,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[279])),
                 CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1853])),
             ],
-            filters=AndFilter(
-                and_=[
-                    DateFilter(operator="GE", value="2025-01-01"),
-                    DateFilter(operator="LE", value="2025-12-31"),
-                ]
-            ),
+            period=TimeRange(start_date="2025-01-01", end_date="2025-12-31"),
         )
         plan = AnalysisPlan(statistical_tests=[test])
 
@@ -766,12 +740,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[1])),
                 CohortSpec(metric="DTN", data_origin=DataOriginSpec(providerId=[2])),
             ],
-            filters=AndFilter(
-                and_=[
-                    DateFilter(operator="GE", value="2023-01-01"),
-                    DateFilter(operator="LE", value="2023-12-31"),
-                ]
-            ),
+            period=TimeRange(start_date="2023-01-01", end_date="2023-12-31"),
         )
 
         with (
