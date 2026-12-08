@@ -31,10 +31,10 @@
     "errors": {
       "visualization_timeout": "Generování vizualizace vypršelo. Zkuste to prosím znovu.",
       "visualization_generic": "Chyba při generování vizualizace.",
-      "hospital_auth_unavailable": "Vaše analytická relace není pro action server právě dostupná. Zkuste to znovu po opětovném přihlášení nebo zadejte nemocnici ručně.",
-      "hospital_timeout": "Požadavek na adresář poskytovatelů vypršel. Zkuste to prosím znovu.",
-      "hospital_service_unavailable": "Služba adresáře poskytovatelů je dočasně nedostupná. Zkuste to prosím za chvíli.",
-      "hospital_generic": "Nyní se nepodařilo načíst data nemocnic. Zkuste to prosím znovu.",
+      "hospital_auth_unavailable": "Nepodařilo se mi získat přístup k vaší analytické relaci. Obnovte prosím aplikaci a zkuste to znovu.",
+      "hospital_timeout": "Datová služba při vyhledávání nemocnic neodpověděla včas. Zkuste to prosím znovu.",
+      "hospital_service_unavailable": "Kvůli vyhledání nemocnic se mi nepodařilo spojit s datovou službou. Zkuste to prosím za chvíli.",
+      "hospital_generic": "Datová služba při vyhledávání nemocnic vrátila chybu ({cause}). Zkuste to prosím později.",
       "hospital_action_generic": "Chyba při výpisu nemocnic."
     },
     "hospitals": {

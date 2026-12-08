@@ -7,7 +7,7 @@ from uuid import uuid4
 from rasa_sdk import Action  # type: ignore
 from rasa_sdk.events import FollowupAction, SlotSet
 
-from src.actions.error_messages import visualization_error_payload
+from src.actions.error_messages import friendly_visualization_error, visualization_error_payload
 from src.actions.helpers.metric import resolve_next_metric_candidate
 from src.actions.helpers.visualization import (
     canonicalize_ssot_entities,
@@ -1217,6 +1217,7 @@ class ActionOneShotGenerateVisualization(LongAction):
                     return None
 
                 if isinstance(e, VisualizationExecutionError) and (e.reason == "origin_scope_resolution" or e.clarification_type):
+                    clarification_message = friendly_visualization_error(e, language=language)
                     ctx.say(
                         json_message={
                             "type": "visualization_query_decision",
@@ -1226,10 +1227,10 @@ class ActionOneShotGenerateVisualization(LongAction):
                             "reason": e.reason,
                             "clarification_type": e.clarification_type,
                             "clarification_options": e.clarification_options,
-                            "message": e.user_message,
+                            "message": clarification_message,
                         }
                     )
-                    ctx.say(text=e.user_message)
+                    ctx.say(text=clarification_message)
                     return None
 
                 logger.exception(
