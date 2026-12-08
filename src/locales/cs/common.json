@@ -19,6 +19,7 @@
       "internal_error_guided": "Chyba při generování řízené vizualizace: {error}",
       "show_answer_as_chart": "Zobrazit v čase",
       "no_answer_to_chart": "V této konverzaci není žádná číselná odpověď, kterou by šlo zobrazit jako graf.",
+      "answer_unreadable": "Poslední číselnou odpověď dala jiná verze aplikace a tato verze ji nedokáže načíst, aby ji zobrazila jako graf. Požádejte o graf přímo.",
       "next_metric_payload": "Zobraz stejný graf pro {metric}",
       "next_metric_button": "Zobrazit {metric}",
       "next_metric_suggestion": "Chcete stejnou vizualizaci zobrazit pro {metric}?",
