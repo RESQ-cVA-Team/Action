@@ -1067,6 +1067,22 @@ def _is_box(chart: Any) -> bool:
     return str(getattr(chart, "chart_type", "") or "").upper() == "BOX"
 
 
+# Chart types that show one series and no legend: several get a chart each.
+_ONE_SERIES_CHART_TYPES = {"PIE", "HISTOGRAM", "WATERFALL"}
+
+
+def _is_one_series(chart: Any) -> bool:
+    return str(getattr(chart, "chart_type", "") or "").upper() in _ONE_SERIES_CHART_TYPES
+
+
+def _series_per_chart(chart: Any, series: List[ChartSeries]) -> List[List[ChartSeries]]:
+    """The series of each chart drawn for a planned chart: a pie, histogram or
+    waterfall of several scopes, metrics or groups is one chart per series."""
+    if _is_one_series(chart) and len(series) > 1:
+        return [[item] for item in series]
+    return [series]
+
+
 def _chart_value_mode(chart: Any) -> str:
     """A box is drawn around its median, whatever the measure."""
     if _is_box(chart):
@@ -1493,18 +1509,24 @@ async def execute_plan_async(
                     response.warnings.append(notice)
                 continue
 
-            vis_chart = build_chart_dto(
-                plan_chart=planChart,
-                dimensions=dims,
-                series=all_series,
-                derived_axes=derived_axes,
-                sampled_period_override=sampled_period_override,
-                histogram_original_bin_count=trim_result.histogram_original_bin_count,
-                histogram_original_bin_width=trim_result.histogram_original_bin_width,
-                apply_numeric_tail_trim=False,
-                box_quartiles=(_quartile_series(request_results, "q1"), _quartile_series(request_results, "q3")) if _is_box(planChart) else None,
-            )
-            response.charts.append(vis_chart)
+            chart_series_groups = _series_per_chart(planChart, all_series)
+            # Without a legend, the title is where a series' name shows.
+            name_in_title = len(chart_series_groups) > 1 or (_is_one_series(planChart) and any(metric_scope_labels))
+            for chart_series in chart_series_groups:
+                vis_chart = build_chart_dto(
+                    plan_chart=planChart,
+                    dimensions=dims,
+                    series=chart_series,
+                    derived_axes=derived_axes,
+                    sampled_period_override=sampled_period_override,
+                    histogram_original_bin_count=trim_result.histogram_original_bin_count,
+                    histogram_original_bin_width=trim_result.histogram_original_bin_width,
+                    apply_numeric_tail_trim=False,
+                    box_quartiles=(_quartile_series(request_results, "q1"), _quartile_series(request_results, "q3")) if _is_box(planChart) else None,
+                )
+                if name_in_title:
+                    vis_chart.metadata.title = f"{vis_chart.metadata.title} — {chart_series[0].name}"
+                response.charts.append(vis_chart)
             if _is_box(planChart) and Notice(key="action.notes.box_without_whiskers") not in response.warnings:
                 response.warnings.append(Notice(key="action.notes.box_without_whiskers"))
 

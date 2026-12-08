@@ -1,0 +1,71 @@
+{
+  "category": "multi_chart",
+  "user_utterance": "Show a pie chart of stroke types by sex",
+  "entities_detected": {
+    "metric": [
+      "STROKE_TYPE"
+    ],
+    "chart_type": [
+      "PIE"
+    ],
+    "group_by": [
+      "SEX"
+    ]
+  },
+  "assistant": {
+    "charts": [
+      {
+        "chart_type": "PIE",
+        "semantics": {
+          "intent": "DISTRIBUTION",
+          "measure": {
+            "type": "RATE"
+          },
+          "x_axis": {
+            "role": "METRIC_VALUE",
+            "metric": "STROKE_TYPE"
+          },
+          "y_axis": {
+            "role": "COUNT",
+            "aggregation": "RATE"
+          }
+        },
+        "filters": {
+          "type": "SexFilter",
+          "value": "MALE"
+        },
+        "metrics": [
+          {
+            "metric": "STROKE_TYPE"
+          }
+        ]
+      },
+      {
+        "chart_type": "PIE",
+        "semantics": {
+          "intent": "DISTRIBUTION",
+          "measure": {
+            "type": "RATE"
+          },
+          "x_axis": {
+            "role": "METRIC_VALUE",
+            "metric": "STROKE_TYPE"
+          },
+          "y_axis": {
+            "role": "COUNT",
+            "aggregation": "RATE"
+          }
+        },
+        "filters": {
+          "type": "SexFilter",
+          "value": "FEMALE"
+        },
+        "metrics": [
+          {
+            "metric": "STROKE_TYPE"
+          }
+        ]
+      }
+    ]
+  }
+}

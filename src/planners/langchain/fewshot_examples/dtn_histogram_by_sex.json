@@ -1,0 +1,69 @@
+{
+  "category": "multi_chart",
+  "user_utterance": "Show a histogram of DTN by sex",
+  "entities_detected": {
+    "metric": [
+      "DTN"
+    ],
+    "chart_type": [
+      "HISTOGRAM"
+    ],
+    "group_by": [
+      "SEX"
+    ]
+  },
+  "assistant": {
+    "charts": [
+      {
+        "chart_type": "HISTOGRAM",
+        "semantics": {
+          "intent": "DISTRIBUTION",
+          "measure": {
+            "type": "DISTRIBUTION"
+          },
+          "x_axis": {
+            "role": "METRIC_VALUE",
+            "metric": "DTN"
+          },
+          "y_axis": {
+            "role": "COUNT"
+          }
+        },
+        "filters": {
+          "type": "SexFilter",
+          "value": "MALE"
+        },
+        "metrics": [
+          {
+            "metric": "DTN"
+          }
+        ]
+      },
+      {
+        "chart_type": "HISTOGRAM",
+        "semantics": {
+          "intent": "DISTRIBUTION",
+          "measure": {
+            "type": "DISTRIBUTION"
+          },
+          "x_axis": {
+            "role": "METRIC_VALUE",
+            "metric": "DTN"
+          },
+          "y_axis": {
+            "role": "COUNT"
+          }
+        },
+        "filters": {
+          "type": "SexFilter",
+          "value": "FEMALE"
+        },
+        "metrics": [
+          {
+            "metric": "DTN"
+          }
+        ]
+      }
+    ]
+  }
+}

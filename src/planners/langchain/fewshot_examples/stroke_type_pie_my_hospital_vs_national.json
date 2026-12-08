@@ -1,0 +1,52 @@
+{
+  "category": "cross_hospital",
+  "user_utterance": "Show a pie chart of stroke types for my hospital and the national average",
+  "entities_detected": {
+    "metric": [
+      "STROKE_TYPE"
+    ],
+    "chart_type": [
+      "PIE"
+    ],
+    "group_by": [
+      "HOSPITAL"
+    ]
+  },
+  "assistant": {
+    "charts": [
+      {
+        "chart_type": "PIE",
+        "semantics": {
+          "intent": "DISTRIBUTION",
+          "measure": {
+            "type": "RATE"
+          },
+          "x_axis": {
+            "role": "METRIC_VALUE",
+            "metric": "STROKE_TYPE"
+          },
+          "y_axis": {
+            "role": "COUNT",
+            "aggregation": "RATE"
+          }
+        },
+        "metrics": [
+          {
+            "metric": "STROKE_TYPE",
+            "origin_scope": {
+              "scope_type": "mine",
+              "label": "My hospital"
+            }
+          },
+          {
+            "metric": "STROKE_TYPE",
+            "origin_scope": {
+              "scope_type": "country_average",
+              "label": "National average"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

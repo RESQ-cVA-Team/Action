@@ -673,16 +673,11 @@ def build_chart_dto(
                 if x_label not in axis_labels:
                     axis_labels.append(x_label)
         return RadarChart(metadata=metadata, series=series_to_render, axes=axis_labels)
+    if chart_type_upper in {ChartType.PIE.value, ChartType.WATERFALL.value, ChartType.HISTOGRAM.value} and len(series_to_render) > 1:
+        raise ValueError(f"A {chart_type_upper} chart draws one series, not {len(series_to_render)}.")
     if chart_type_upper == ChartType.PIE.value:
-        totals: dict[str, float] = {}
-        for s in series_to_render:
-            for p in s.data:
-                if p.y is None:
-                    continue
-                key = str(p.x)
-                totals[key] = totals.get(key, 0.0) + _coerce_float(p.y)
-        slices = [PieSlice(label=label, value=value) for label, value in totals.items()]
-        return PieChart(metadata=metadata, data=slices)
+        source = series_to_render[0].data if series_to_render else []
+        return PieChart(metadata=metadata, data=[PieSlice(label=str(p.x), value=_coerce_float(p.y)) for p in source if p.y is not None])
     if chart_type_upper == ChartType.WATERFALL.value:
         steps: List[WaterfallStep] = []
         source = series_to_render[0].data if series_to_render else []
