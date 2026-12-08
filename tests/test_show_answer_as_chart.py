@@ -64,6 +64,15 @@ class ShowAnswerAsChartTests(unittest.TestCase):
         self.assertFalse(result.proceed)
         self.assertEqual([message.get("text") for message in dispatcher.messages], ["There is no number answer in this conversation to show as a chart."])
 
+    def test_an_answer_this_version_cant_read_says_so(self) -> None:
+        stored = {"type": "visualization_plan", "plan": {"values": [{**_VALUE, "rounding": 1}]}}  # a field from another release
+        result, _, dispatcher = _prework([{"event": "bot", "data": {"custom": stored}}])
+        self.assertFalse(result.proceed)
+        self.assertEqual(
+            [message.get("text") for message in dispatcher.messages],
+            ["The last number answer was given by another version of the app, and this version can't read it back to show it as a chart. Ask for the chart directly instead."],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

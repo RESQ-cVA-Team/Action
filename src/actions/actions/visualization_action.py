@@ -4,6 +4,7 @@ import logging
 from typing import Any, Dict, List, Optional, Protocol, Tuple, cast, get_args
 from uuid import uuid4
 
+from pydantic import ValidationError
 from rasa_sdk import Action  # type: ignore
 from rasa_sdk.events import FollowupAction, SlotSet
 
@@ -1292,7 +1293,8 @@ class ActionOneShotGenerateVisualization(LongAction):
 
 
 def _latest_answer_values(events: List[Dict[str, Any]]) -> List[lang_schema.ValueSpec]:
-    """The values of the latest plan in the thread, when that plan answered with numbers."""
+    """The values of the latest plan in the thread, when that plan answered with
+    numbers. ValidationError: values stored in a form this version can't read."""
     for event in reversed(events):
         payload = _extract_bot_custom_payload(event) if event.get("event") == "bot" else None
         if not isinstance(payload, dict) or payload.get("type") != _VISUALIZATION_PLAN_TYPE:
@@ -1314,9 +1316,14 @@ class ActionShowAnswerAsChart(ActionOneShotGenerateVisualization):
         start_llm_usage()
         trace_id = _ensure_context_trace_id(ctx)
         with log_context(trace_id=trace_id, action=self.name()):
-            values = _latest_answer_values(ctx.events)
+            try:
+                values = _latest_answer_values(ctx.events)
+                no_chart = "action.visualization.no_answer_to_chart"
+            except ValidationError as error:
+                logger.warning("The latest answer can't be read back as a chart: %s", error)
+                values, no_chart = [], "action.visualization.answer_unreadable"
             if not values:
                 language = resolve_language(metadata=ctx.metadata, slots=ctx.slots)
-                ctx.say(text=translate("action.visualization.no_answer_to_chart", language=language))
+                ctx.say(text=translate(no_chart, language=language))
                 return PreworkResult(events=[SlotSet("awaiting_visualization_clarification", False)], proceed=False)
             return _hand_over_plan(ctx, trace_id, lang_schema.AnalysisPlan(charts=[value_trend_chart(value) for value in values]))
