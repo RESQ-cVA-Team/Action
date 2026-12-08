@@ -22,7 +22,7 @@ from src.domain.langchain.schema import (
     GroupByStrokeType,
     GroupByTime,
 )
-from src.executors.mapping.series_mapper import _grouped_time_period_label
+from src.executors.mapping.series_mapper import UNGROUPED_X, _grouped_time_period_label
 from src.executors.planning.metric_request_factory import numeric_request_bounds
 from src.executors.planning.query_compiler import Dimension
 from src.executors.planning.ssot_metric_defaults import (
@@ -57,22 +57,6 @@ def _coerce_float(value: object) -> float:
         return float(str(value))
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Expected numeric chart value, got {value!r}") from exc
-
-
-def _flatten_y_values(series: List[ChartSeries]) -> List[float]:
-    return [_coerce_float(p.y) for s in series for p in s.data if p.y is not None]
-
-
-def _quantile(sorted_values: List[float], q: float) -> float:
-    if not sorted_values:
-        return 0.0
-    if len(sorted_values) == 1:
-        return sorted_values[0]
-    position = (len(sorted_values) - 1) * q
-    low = int(position)
-    high = min(low + 1, len(sorted_values) - 1)
-    weight = position - low
-    return sorted_values[low] * (1.0 - weight) + sorted_values[high] * weight
 
 
 def _histogram_bin_width_from_points(points: List[Any]) -> float:
@@ -506,7 +490,9 @@ def _derive_axes_from_dimensions(
     else:
         x_axis = ChartAxis(label="Category", type=ChartAxis.AxisType.CATEGORY)
 
-    if chart_type_upper == ChartType.HISTOGRAM.value:
+    if chart_type_upper == ChartType.BOX.value:
+        y_axis_label = _metric_value_axis_label(plan_chart)
+    elif chart_type_upper == ChartType.HISTOGRAM.value:
         y_axis_label = _cases_axis_label(plan_chart)
     elif _is_percent_measure(plan_chart):
         y_axis_label = "Share of cases (%)"
@@ -595,6 +581,27 @@ def _derive_title(
     return ", ".join(parts)
 
 
+def _boxes(medians: List[ChartSeries], quartiles: Optional[tuple[List[ChartSeries], List[ChartSeries]]]) -> List[BoxEntry]:
+    """One box per row with cases: its median and the quartiles of the same
+    row, named by its series when there are several, and by its group or
+    period."""
+    q1_series, q3_series = quartiles or ([], [])
+    q1 = {(s.name, str(p.x)): p.y for s in q1_series for p in s.data}
+    q3 = {(s.name, str(p.x)): p.y for s in q3_series for p in s.data}
+    boxes: List[BoxEntry] = []
+    for s in medians:
+        for p in s.data:
+            key = (s.name, str(p.x))
+            low, high = q1.get(key), q3.get(key)
+            if p.y is None or low is None or high is None:
+                continue
+            parts = [s.name] if len(medians) > 1 else []
+            if p.x != UNGROUPED_X:
+                parts.append(str(p.x))
+            boxes.append(BoxEntry(name=" — ".join(parts) or s.name, q1=_coerce_float(low), median=_coerce_float(p.y), q3=_coerce_float(high)))
+    return boxes
+
+
 def build_chart_dto(
     plan_chart: S.ChartSpec,
     dimensions: List[Dimension],
@@ -604,6 +611,7 @@ def build_chart_dto(
     histogram_original_bin_count: Optional[int] = None,
     histogram_original_bin_width: Optional[float] = None,
     apply_numeric_tail_trim: bool = True,
+    box_quartiles: Optional[tuple[List[ChartSeries], List[ChartSeries]]] = None,
 ) -> ChartDTO:
     chart_type_upper = (plan_chart.chart_type or "").upper()
 
@@ -718,20 +726,6 @@ def build_chart_dto(
             bin_width=inferred_width if source else None,
         )
     if chart_type_upper == ChartType.BOX.value:
-        values = sorted(_flatten_y_values(series_to_render))
-        if not values:
-            return BoxPlot(metadata=metadata, data=[])
-        q1 = _quantile(values, 0.25)
-        median = _quantile(values, 0.5)
-        q3 = _quantile(values, 0.75)
-        box = BoxEntry(
-            name=title_text,
-            q1=q1,
-            median=median,
-            q3=q3,
-            min=values[0],
-            max=values[-1],
-        )
-        return BoxPlot(metadata=metadata, data=[box])
+        return BoxPlot(metadata=metadata, data=_boxes(series_to_render, box_quartiles))
 
     raise ValueError(f"Unsupported chart type for DTO mapping: {plan_chart.chart_type}")

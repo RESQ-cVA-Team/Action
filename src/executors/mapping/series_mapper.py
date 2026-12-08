@@ -17,6 +17,9 @@ from src.executors.planning.ssot_metric_defaults import (
 )
 from src.shared.ssot_loader import get_enum_option_label, get_enum_options, get_metric_display_name
 
+# The x of a row that has no group or period.
+UNGROUPED_X = "value"
+
 
 def _metric_code_from_alias(metric_alias: str) -> str:
     code = metric_alias
@@ -261,13 +264,18 @@ def _first_case_count(kpi1: Any) -> Optional[float]:
 
 def _numeric_row_value(kpi1: Any, value_mode: str) -> Optional[float]:
     """One numeric row's y-value: the case count for "count", the share of
-    cases for "percent", else the mean or median asked for. A statistic the
-    data API leaves out is missing, never another one in its place."""
+    cases for "percent", the first or third quartile for "q1" and "q3", else
+    the mean or median asked for. A statistic the data API leaves out is
+    missing, never another one in its place."""
     if value_mode == "count":
         return _first_case_count(kpi1)
     if value_mode == "percent":
         return _first_percent(kpi1)
-    statistic = kpi1.mean if value_mode == "mean" else kpi1.median
+    if value_mode in ("q1", "q3"):
+        quartiles = getattr(kpi1, "quartiles", None) or []
+        statistic = (quartiles[0] if value_mode == "q1" else quartiles[-1]) if quartiles else None
+    else:
+        statistic = kpi1.mean if value_mode == "mean" else kpi1.median
     return float(statistic) if isinstance(statistic, (int, float)) else None
 
 
@@ -282,6 +290,7 @@ def map_metrics_payload_to_series(
     is_filter_grouped: bool = False,
     value_mode: str = "median",
     category_views: Optional[Dict[str, CategoryView]] = None,
+    one_point_per_row: bool = False,
 ) -> List[ChartSeries]:
     series: List[ChartSeries] = []
     views = {code.strip().upper(): view for code, view in (category_views or {}).items()}
@@ -324,7 +333,7 @@ def map_metrics_payload_to_series(
             # each such request still represents exactly one category, so it
             # needs the same single-aggregate-point-per-series treatment as a
             # real server groupBy, not the plain-distribution-histogram path.
-            is_grouped_or_time = bool(group_by_field) or add_time_period_labels or is_filter_grouped
+            is_grouped_or_time = bool(group_by_field) or add_time_period_labels or is_filter_grouped or one_point_per_row
             if is_grouped_or_time:
                 x_value: str
                 tp_start: Optional[str] = None
@@ -345,7 +354,7 @@ def map_metrics_payload_to_series(
                     mapped = get_enum_option_label(group_by_field, server_label) if group_by_field else None
                     x_value = mapped or server_label
                 else:
-                    x_value = "value"
+                    x_value = UNGROUPED_X
 
                 if categories:
                     if len(case_counts) != len(metric_labels or []) and not (

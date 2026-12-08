@@ -25,7 +25,7 @@ from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTest
 from src.executors.graphql.client import GraphQLProxyClient
 from src.executors.mapping.chart_builder import build_chart_dto, format_filter_text, trim_numeric_chart_zero_tails
 from src.executors.mapping.filter_mapper import to_gql_filter
-from src.executors.mapping.series_mapper import merge_series_by_name, metric_label_from_alias
+from src.executors.mapping.series_mapper import map_metrics_payload_to_series, merge_series_by_name, metric_label_from_alias
 from src.executors.mapping.summary_builder import (
     make_execution_summary,
 )
@@ -1060,7 +1060,14 @@ def _overlapping_options_notices(plan: AnalysisPlan) -> List[Notice]:
     return [Notice(key="action.notes.options_overlap", params={"metric": get_metric_display_name(code)}) for code in sorted(overlapping)]
 
 
+def _is_box(chart: Any) -> bool:
+    return str(getattr(chart, "chart_type", "") or "").upper() == "BOX"
+
+
 def _chart_value_mode(chart: Any) -> str:
+    """A box is drawn around its median, whatever the measure."""
+    if _is_box(chart):
+        return "median"
     semantics = getattr(chart, "semantics", None)
     measure = getattr(semantics, "measure", None) if semantics is not None else None
     measure_type = str(getattr(measure, "type", "") or "").upper()
@@ -1088,6 +1095,7 @@ def _primary_specs(
         include_general_stats=_INCLUDE_GENERAL_STATS,
         value_mode=_chart_value_mode(plan_chart),
         category_views=[CategoryView(include_no=metric.include_category_detail, combined=tuple(metric.categories or ())) for metric in plan_chart.metrics],
+        one_point_per_row=_is_box(plan_chart),
     )
 
 
@@ -1157,9 +1165,34 @@ async def _execute_request_spec(
         is_filter_grouped=spec.is_filter_grouped,
         value_mode=spec.value_mode,
         category_views=spec.category_views,
+        one_point_per_row=spec.one_point_per_row,
     )
     request_failures.extend(failures)
     return RequestExecutionResult(spec=spec, series=series, metrics_payload=metrics_payload, failure=failures[0] if failures else None)
+
+
+def _quartile_series(results: List[RequestExecutionResult], value_mode: str) -> List[ChartSeries]:
+    """The first or third quartile of each row the box chart's requests
+    returned, named and placed like its median."""
+    series = [
+        item
+        for result in results
+        if result.metrics_payload
+        for item in map_metrics_payload_to_series(
+            metrics_payload=result.metrics_payload,
+            label_parts=result.spec.label_parts,
+            include_metric_alias=result.spec.include_metric_alias,
+            group_by_field=result.spec.group_by_field,
+            add_time_period_labels=result.spec.add_time_period_labels,
+            scope_label=result.spec.scope_label,
+            batched_time_periods=result.spec.batched_time_periods,
+            is_filter_grouped=result.spec.is_filter_grouped,
+            value_mode=value_mode,
+            category_views=result.spec.category_views,
+            one_point_per_row=True,
+        )
+    ]
+    return merge_series_by_name(series)
 
 
 async def _execute_specs_concurrent(
@@ -1465,8 +1498,11 @@ async def execute_plan_async(
                 histogram_original_bin_count=trim_result.histogram_original_bin_count,
                 histogram_original_bin_width=trim_result.histogram_original_bin_width,
                 apply_numeric_tail_trim=False,
+                box_quartiles=(_quartile_series(request_results, "q1"), _quartile_series(request_results, "q3")) if _is_box(planChart) else None,
             )
             response.charts.append(vis_chart)
+            if _is_box(planChart) and Notice(key="action.notes.box_without_whiskers") not in response.warnings:
+                response.warnings.append(Notice(key="action.notes.box_without_whiskers"))
 
     if plan.statistical_tests:
         # Statistical tests issue backend requests outside chart batching; include

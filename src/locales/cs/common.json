@@ -88,6 +88,7 @@
       "no_data": "Pro {labels} nejsou k dispozici žádná data, v grafu proto chybí.",
       "empty_series_left_out": "{names} v tomto rozsahu nemá žádná data, v grafu proto chybí.",
       "nothing_left": "Pro tento graf nejsou ve zvoleném období žádná data. Zkuste delší období nebo méně filtrů.",
+      "box_without_whiskers": "Data udávají u každé krabice kvartily a medián, ne nejnižší a nejvyšší hodnotu, proto krabice nemají vousy. Celé rozložení ukáže histogram.",
       "request_rejected": "Datová služba požadavek pro {label} odmítla, proto chybí.",
       "parts_left_out": "Část dat pro {label} nebylo možné použít: chybí {omitted} z {total} částí.",
       "service_errors": "Datová služba u {label} ohlásila chyby, část dat proto může chybět.",
