@@ -1094,6 +1094,10 @@ def _all_hospitals_phrases() -> List[str]:
     return [phrase for phrase in (ssot_loader.normalize_metric_text_key(name) for name in names) if " " in phrase]
 
 
+# Stored plans write scopeType; older ones scope_type.
+_ALL_ACCESSIBLE_SCOPE = re.compile(r'"(?:scopeType|scope_type)":\s*"all_accessible"', re.IGNORECASE)
+
+
 def _drop_unrequested_all_hospitals_scopes(plan: AnalysisPlan, question: str, entities: Dict[str, Any]) -> AnalysisPlan:
     """The planner writes an all_accessible scope where no hospital is named
     (a test of two stroke types, a test on a chart of my hospital); every
@@ -1106,7 +1110,7 @@ def _drop_unrequested_all_hospitals_scopes(plan: AnalysisPlan, question: str, en
     if (
         any(scope.scope_type == "all_accessible" for scope in _extract_semantic_scopes(entities))
         or any(re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", words) for phrase in _all_hospitals_phrases())
-        or re.search(r'"scope_type":\s*"all_accessible"', previous_plan, re.IGNORECASE)
+        or _ALL_ACCESSIBLE_SCOPE.search(previous_plan)
     ):
         return plan
 
