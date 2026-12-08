@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from src.actions import guided_visualization_validation as gv
+from src.executors.planning import origin_scope_resolver
 
 
 class _Dispatcher:
@@ -71,7 +72,7 @@ class GuidedHospitalScopeJobIdTests(unittest.TestCase):
 
     def test_mine_scope_lookup_carries_the_job_id(self) -> None:
         client = _Client()
-        with patch.object(gv, "get_analytics_center_client", return_value=client):
+        with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=client):
             gv.validate_guided_hospital_scope(
                 slot_value="my hospital",
                 dispatcher=_Dispatcher(),

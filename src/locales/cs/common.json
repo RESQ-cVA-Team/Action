@@ -62,9 +62,6 @@
     "guided": {
       "validate_metric_ambiguous": "Našel jsem více možných metrik pro tento požadavek. Zadejte prosím konkrétnější kód nebo název metriky.",
       "validate_metric_invalid": "Nepodařilo se mi tuto metriku přiřadit k platné SSOT metrice. Zadejte platnou metriku, například DTN, DIDO nebo ADMISSION_NIHSS.",
-      "mine_scope_auth_unavailable": "Teď nemohu vyřešit 'mine', protože action server nemá přístup k vaší analytické relaci. Zadejte nemocnici ručně nebo požádejte backend tým o opravu action-server analytics auth bridge.",
-      "mine_scope_unknown": "Právě se mi nepodařilo určit váš výchozí rozsah nemocnice. Zadejte název nemocnice, kód země nebo group ID.",
-      "mine_scope_not_found": "Nepodařilo se mi určit váš výchozí rozsah nemocnice z 'mine'. Zadejte název nemocnice, kód země nebo group ID.",
       "hospital_name_ambiguous": "Našel jsem více nemocnic odpovídajících tomuto názvu. Buďte prosím konkrétnější.",
       "hospital_name_candidates": "Nemocnici s názvem {name} jsem nenašel. Myslíte jednu z těchto: {candidates}?",
       "hospital_scope_invalid": "Nepodařilo se mi určit rozsah nemocnice. Uveďte kód země, název nemocnice, group ID nemocnice nebo řekněte all hospitals.",
@@ -81,6 +78,10 @@
       "stats_skipped_many": "Bylo přeskočeno {stats_skipped} statistických testů.",
       "stats_errors_one": "Jeden statistický test se nepodařilo dokončit.",
       "stats_errors_many": "Nepodařilo se dokončit {stats_errors} statistických testů."
+    },
+    "scope": {
+      "no_hospital_selected": "Váš účet nemá jako vaši vybranou žádnou nemocnici, takže nevím, čí data zobrazit. Kterou nemocnici myslíte?",
+      "no_hospital_access": "Váš účet nemá jako vaši vybranou žádnou nemocnici a nevidím pro něj žádné nemocnice. Požádejte prosím o přístup k datům vaší nemocnice."
     },
     "notes": {
       "prefix": "Poznámka: {text}",

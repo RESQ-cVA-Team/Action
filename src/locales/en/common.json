@@ -62,9 +62,6 @@
     "guided": {
       "validate_metric_ambiguous": "I found multiple possible metrics for that request. Please enter a more specific metric code or name.",
       "validate_metric_invalid": "I couldn't match that metric to a valid SSOT metric. Please enter a valid metric like DTN, DIDO, or ADMISSION_NIHSS.",
-      "mine_scope_auth_unavailable": "I can't resolve 'mine' right now because the action server cannot access your analytics session. Please provide a hospital manually, or ask the backend team to fix the action-server analytics auth bridge.",
-      "mine_scope_unknown": "I couldn't determine your default hospital scope right now. Please provide a hospital name, country code, or group ID.",
-      "mine_scope_not_found": "I couldn't determine your default hospital scope from 'mine'. Please provide a hospital name, country code, or group ID.",
       "hospital_name_ambiguous": "I found multiple hospitals matching that name. Please be more specific.",
       "hospital_name_candidates": "I found no hospital named {name}. Did you mean one of these: {candidates}?",
       "hospital_scope_invalid": "I couldn't determine the hospital scope. Please provide a country code, hospital name, hospital group ID, or say all hospitals.",
@@ -81,6 +78,10 @@
       "stats_skipped_many": "{stats_skipped} statistical tests were skipped.",
       "stats_errors_one": "One statistical test couldn't be completed.",
       "stats_errors_many": "{stats_errors} statistical tests couldn't be completed."
+    },
+    "scope": {
+      "no_hospital_selected": "Your account has no hospital selected as yours, so I don't know whose data to show. Which hospital do you mean?",
+      "no_hospital_access": "Your account has no hospital selected as yours, and I can't see any hospitals for it. Please ask for access to your hospital's data."
     },
     "notes": {
       "prefix": "Note: {text}",
