@@ -1,5 +1,5 @@
 {
-  "user_utterance": "Previous chart plan (carry over everything except what the user explicitly changes):\n{\n  \"values\": [\n    {\n      \"metric\": \"DTN\",\n      \"measure\": {\n        \"type\": \"MEDIAN\"\n      },\n      \"period\": {\n        \"start_date\": \"2025-01-01\",\n        \"end_date\": \"2025-12-31\"\n      },\n      \"filters\": null\n    }\n  ]\n}\n\nUser's newest instruction:\nShow it per quarter",
+  "user_utterance": "Previous chart plan (carry over everything except what the user explicitly changes):\n{\n  \"values\": [\n    {\n      \"metric\": \"DTN\",\n      \"includeCategoryDetail\": false,\n      \"measure\": {\n        \"type\": \"MEDIAN\"\n      },\n      \"period\": {\n        \"start_date\": \"2025-01-01\",\n        \"end_date\": \"2025-12-31\"\n      }\n    }\n  ]\n}\n\nUser's newest instruction:\nShow it per quarter",
   "entities_detected": {
     "group_by": [
       "QUARTER"

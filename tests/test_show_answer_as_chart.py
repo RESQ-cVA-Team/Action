@@ -3,7 +3,7 @@ import unittest
 from typing import Any, Dict, List
 
 from src.actions.actions.visualization_action import ActionShowAnswerAsChart, _latest_answer_values
-from src.actions.helpers.visualization import serialize_plan_for_frontend
+from src.actions.helpers.visualization import plan_payload
 from src.actions.long_action.long_action_context import LongActionContext
 from src.domain.langchain.schema import AnalysisPlan
 from src.executors.planning.value_plan import value_period, value_trend_chart
@@ -19,8 +19,7 @@ _CHART = {"chart_type": "LINE", "metrics": [{"metric": "DTN"}], "semantics": {"i
 
 
 def _plan_event(plan: Dict[str, Any]) -> Dict[str, Any]:
-    preview = serialize_plan_for_frontend(AnalysisPlan.model_validate(plan))
-    return {"event": "bot", "data": {"custom": {"type": "visualization_plan", "plan": preview}}}
+    return {"event": "bot", "data": {"custom": {"type": "visualization_plan", "plan": plan_payload(AnalysisPlan.model_validate(plan))}}}
 
 
 class _Dispatcher:
