@@ -27,7 +27,7 @@
     "expected": {
       "decision": "proceed",
       "plan_kind": "statistical",
-      "reason": "deterministic_statistical_plan",
+      "reason": "all_required_fields_present",
       "stats_status": "error_or_empty"
     }
   },
@@ -57,7 +57,7 @@
         "expected": {
           "decision": "proceed",
           "plan_kind": "statistical",
-          "reason": "deterministic_statistical_plan"
+          "reason": "all_required_fields_present"
         }
       }
     ]
