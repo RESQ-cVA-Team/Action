@@ -16,7 +16,7 @@ USER root
 # OS packages get security patches independently of the pinned image tag.
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt VERSION .
+COPY requirements.txt .
 COPY --from=deps /tmp/wheels /tmp/wheels
 
 # Nothing at runtime installs packages, so neither pip stays in the image
@@ -32,19 +32,18 @@ WORKDIR /app
 # Owned by root so the runtime user can read the code but not change it.
 RUN chmod 755 /app
 
-ARG ACTION_VERSION=""
 ARG ACTION_COMMIT_SHA=""
 ARG ACTION_IMAGE_TAG=""
 ARG ACTION_BUILD_DATE=""
 ARG ACTION_SSOT_VERSION=""
 
-ENV ACTION_VERSION=${ACTION_VERSION}
 ENV ACTION_COMMIT_SHA=${ACTION_COMMIT_SHA}
 ENV ACTION_IMAGE_TAG=${ACTION_IMAGE_TAG}
 ENV ACTION_BUILD_DATE=${ACTION_BUILD_DATE}
 ENV ACTION_SSOT_VERSION=${ACTION_SSOT_VERSION}
 
-LABEL org.opencontainers.image.version=${ACTION_VERSION}
+# Empty, not the base image's: the release is a tag on this image, not baked in.
+LABEL org.opencontainers.image.version=""
 LABEL org.opencontainers.image.revision=${ACTION_COMMIT_SHA}
 LABEL org.opencontainers.image.created=${ACTION_BUILD_DATE}
 

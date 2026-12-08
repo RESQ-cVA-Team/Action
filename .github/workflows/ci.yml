@@ -1,0 +1,142 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "release/*"
+
+permissions: {}
+
+concurrency:
+  # A newer push to a pull request replaces its run; every pushed commit keeps its own build.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # Placeholders: several modules read these at import time; no test calls the services.
+      KEYCLOAK_ISSUER: http://keycloak.invalid/realms/ci
+      KEYCLOAK_CLIENT_ID: ci
+      KEYCLOAK_CLIENT_SECRET: ci
+      RASA_PROXY_URL: http://webapp.invalid/api/rasa-proxy
+      RASA_PROXY_GRAPHQL_TARGET: graphql
+      RASA_PROXY_ANALYTICS_TARGET: analytics
+      LLM_PROVIDER: openai
+      LLM_MODEL: gpt-4o-mini
+      LLM_API_KEY: ci-placeholder
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: python -m ruff check src tests
+
+      - name: Run the test suite
+        run: python -m pytest tests -q -p no:cacheprovider
+
+  image:
+    name: image
+    needs: pytest
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tagged by commit only; a release adds its version to this same image.
+      - name: Build and push sha-<commit>
+        id: build
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="sha-${GITHUB_SHA::7}"
+          docker buildx build \
+            --platform linux/amd64 \
+            --progress=plain \
+            --provenance=mode=max \
+            --sbom=true \
+            --push \
+            --metadata-file "$RUNNER_TEMP/build.json" \
+            --build-arg ACTION_COMMIT_SHA="$GITHUB_SHA" \
+            --build-arg ACTION_IMAGE_TAG="$tag" \
+            --build-arg ACTION_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --build-arg ACTION_SSOT_VERSION="$(git ls-files -s src/shared/SSOT | awk '{print $2}')" \
+            -t "$image:$tag" \
+            .
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/build.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Point main at this image if the commit is still main's head
+        if: github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            docker buildx imagetools create -t "$IMAGE:main" "$IMAGE@$DIGEST"
+          else
+            echo "main has moved on to $head; its own build moves the tag."
+          fi
+
+  image-scan:
+    name: Trivy scan of the pushed image
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trivy scan - blocking, fixable HIGH/CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ needs.image.outputs.image }}@${{ needs.image.outputs.digest }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          format: table
+          exit-code: "1"
