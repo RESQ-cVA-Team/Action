@@ -739,6 +739,7 @@ class VisualizationExecutionError(RuntimeError):
     - ``reason`` is a stable internal classifier for diagnostics and branching.
     - ``code`` is a stable machine-readable token used by downstream handlers.
     - ``user_message`` is clinician-facing guidance and must be actionable.
+    - ``notice``, when set, is that guidance as a locale key, sent in the user's language.
 
     Statistical execution codes used in this module:
     - ``EXEC_STATS_MISSING_METRIC``: no metric provided for Mann-Whitney U.
@@ -759,6 +760,7 @@ class VisualizationExecutionError(RuntimeError):
         trace_id: Optional[str] = None,
         clarification_type: Optional[str] = None,
         clarification_options: Optional[List[str]] = None,
+        notice: Optional[Notice] = None,
     ):
         super().__init__(user_message)
         self.user_message = user_message
@@ -767,6 +769,7 @@ class VisualizationExecutionError(RuntimeError):
         self.trace_id = trace_id
         self.clarification_type = clarification_type
         self.clarification_options = list(clarification_options or [])
+        self.notice = notice
 
 
 def _invalid_plan_semantics_error(exc: Exception, trace_id: str) -> VisualizationExecutionError:
@@ -1312,11 +1315,12 @@ async def execute_plan_async(
     except OriginScopeResolutionError as exc:
         raise VisualizationExecutionError(
             user_message=str(exc),
-            reason="origin_scope_resolution",
+            reason=exc.reason,
             code="EXEC_ORIGIN_SCOPE",
             trace_id=trace_id_resolved,
             clarification_type=exc.clarification_type,
             clarification_options=exc.clarification_options,
+            notice=exc.notice,
         ) from exc
 
     logger.info(

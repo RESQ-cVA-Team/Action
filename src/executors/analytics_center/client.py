@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import requests
 
+from src.domain.dto.response import Notice
 from src.shared import ssot_loader
 from src.util import env as env_util
 from src.util.keycloak_service_account import get_service_account_token_or_raise
@@ -55,6 +56,25 @@ class AnalyticsCenterError(Exception):
 
     def __str__(self) -> str:
         return self.message
+
+
+def lookup_failure_notice(exc: AnalyticsCenterError) -> Notice:
+    """What the user is told when a hospital lookup fails."""
+    details = exc.details if isinstance(exc.details, dict) else {}
+    proxy_any = details.get("proxy")
+    proxy = cast(Dict[str, Any], proxy_any) if isinstance(proxy_any, dict) else {}
+    proxy_reason_any = proxy.get("reason")
+    proxy_reason = proxy_reason_any.lower() if isinstance(proxy_reason_any, str) else ""
+    # The user's own session: no token cached for them, or the analytics
+    # centre refused it. The proxy's other 401s (service credentials, expired
+    # job) are not something the user can fix, so they keep their cause.
+    if "no cached user access token" in proxy_reason or proxy.get("upstreamStatus") == 401:
+        return Notice(key="action.errors.hospital_auth_unavailable")
+    if exc.kind == "timeout":
+        return Notice(key="action.errors.hospital_timeout")
+    if exc.transient:
+        return Notice(key="action.errors.hospital_service_unavailable")
+    return Notice(key="action.errors.hospital_generic", params={"cause": exc.message})
 
 
 class ProxyHttpRequestPayload(TypedDict):

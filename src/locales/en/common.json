@@ -31,10 +31,10 @@
     "errors": {
       "visualization_timeout": "Visualization generation timed out. Please try again after a few minutes.",
       "visualization_generic": "Error generating visualization.",
-      "hospital_auth_unavailable": "Your analytics session is not available to the action server right now. Please try again after signing in again, or provide a hospital manually.",
-      "hospital_timeout": "The provider directory request timed out. Please try again.",
-      "hospital_service_unavailable": "The provider directory service is temporarily unavailable. Please try again in a moment.",
-      "hospital_generic": "Could not retrieve hospital data right now. Please try again.",
+      "hospital_auth_unavailable": "I couldn't access your analytics session. Please refresh the app and try again.",
+      "hospital_timeout": "The data service didn't answer in time when I looked up hospitals. Please try again.",
+      "hospital_service_unavailable": "I couldn't reach the data service to look up hospitals. Please try again in a moment.",
+      "hospital_generic": "The data service returned an error when I looked up hospitals ({cause}). Please try again later.",
       "hospital_action_generic": "Error listing hospitals."
     },
     "hospitals": {

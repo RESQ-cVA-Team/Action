@@ -5,8 +5,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, NamedTuple, Optional, cast
 
+from src.domain.dto.response import Notice
 from src.domain.langchain import schema as S
-from src.executors.analytics_center.client import AnalyticsCenterError, get_analytics_center_client
+from src.executors.analytics_center.client import AnalyticsCenterError, get_analytics_center_client, lookup_failure_notice
 from src.util import env as env_util
 from src.util.names import PROVIDER_GROUP_NAME_KEYS, PROVIDER_NAME_KEYS, match_by_name, names
 
@@ -43,8 +44,6 @@ _PROVIDER_CACHE_TTL_SECONDS = _parse_provider_cache_ttl_seconds(
 )
 _MAX_PROVIDER_CACHE_ENTRIES = 64
 _PROVIDER_LIST_CACHE: Dict[tuple[str, str, str], tuple[float, List[Dict[str, Any]]]] = {}
-
-_AUTH_SESSION_MESSAGE = "I could not access your analytics session right now. Please refresh the app and try again."
 
 
 def _provider_cache_key(
@@ -159,6 +158,7 @@ class OriginScopeResolutionError(RuntimeError):
     reason: str = "origin_scope_resolution"
     clarification_type: Optional[str] = None
     clarification_options: List[str] = field(default_factory=lambda: cast(List[str], []))
+    notice: Optional[Notice] = None
 
     def __post_init__(self) -> None:
         super().__init__(self.message)
@@ -227,26 +227,22 @@ def _provider_group_country_code(group: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def _is_missing_cached_token_error(exc: AnalyticsCenterError) -> bool:
-    if exc.status_code != 401:
-        return False
-    details = exc.details if isinstance(exc.details, dict) else {}
-    proxy_any = details.get("proxy")
-    proxy = cast(Dict[str, Any], proxy_any) if isinstance(proxy_any, dict) else {}
-    reason_any = proxy.get("reason")
-    reason = reason_any.strip().lower() if isinstance(reason_any, str) and reason_any.strip() else ""
-    if "no cached user access token" in reason:
-        return True
-    return "no cached user access token" in (exc.message or "").lower()
+def _lookup_error(exc: AnalyticsCenterError) -> OriginScopeResolutionError:
+    """A failed hospital lookup, told as such rather than as a missing hospital."""
+    return OriginScopeResolutionError(f"Hospital lookup failed: {exc}", reason="hospital_lookup_failed", notice=lookup_failure_notice(exc))
 
 
-def _raise_if_auth_session_error(exc: AnalyticsCenterError) -> None:
-    if _is_missing_cached_token_error(exc):
-        raise OriginScopeResolutionError(
-            _AUTH_SESSION_MESSAGE,
-            reason="authentication",
-            clarification_type="auth_session",
+def _country_code(country_input: str, user_sub: str, job_id: Optional[str], trace_id: str) -> Optional[str]:
+    try:
+        return get_analytics_center_client().resolve_country_code(
+            user_sub=user_sub,
+            job_id=job_id,
+            country_input=country_input,
+            trace_id=trace_id,
+            raise_on_error=True,
         )
+    except AnalyticsCenterError as exc:
+        raise _lookup_error(exc) from exc
 
 
 def _list_accessible_providers(user_sub: str, job_id: Optional[str], trace_id: str, country_code: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -275,22 +271,7 @@ def _list_accessible_providers(user_sub: str, job_id: Optional[str], trace_id: s
                 raise_on_error=True,
             )
         except AnalyticsCenterError as exc:
-            _raise_if_auth_session_error(exc)
-            break
-        if page is None:
-            try:
-                page = client.list_providers(
-                    user_sub=user_sub,
-                    job_id=job_id,
-                    trace_id=trace_id,
-                    country_code=country_code,
-                    limit=limit,
-                    offset=offset,
-                    raise_on_error=True,
-                )
-            except AnalyticsCenterError as exc:
-                _raise_if_auth_session_error(exc)
-                break
+            raise _lookup_error(exc) from exc
 
         if not page:
             break
@@ -360,8 +341,7 @@ def _list_all_providers_catalog(user_sub: str, job_id: Optional[str], trace_id: 
                 raise_on_error=True,
             )
         except AnalyticsCenterError as exc:
-            _raise_if_auth_session_error(exc)
-            break
+            raise _lookup_error(exc) from exc
 
         if not page:
             break
@@ -482,8 +462,7 @@ def _list_accessible_provider_groups(user_sub: str, job_id: Optional[str], trace
                 raise_on_error=True,
             )
         except AnalyticsCenterError as exc:
-            _raise_if_auth_session_error(exc)
-            break
+            raise _lookup_error(exc) from exc
         if not page:
             break
 
@@ -509,8 +488,7 @@ def _resolve_mine_scope(user_sub: str, job_id: Optional[str], trace_id: str) -> 
     try:
         scope = client.resolve_my_default_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id, raise_on_error=True)
     except AnalyticsCenterError as exc:
-        _raise_if_auth_session_error(exc)
-        return None
+        raise _lookup_error(exc) from exc
     if not isinstance(scope, dict):
         return None
 
@@ -555,7 +533,7 @@ def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], tra
                 clarification_type="provider_name",
             )
         raise OriginScopeResolutionError(
-            "I could not load accessible hospitals to resolve the requested scope.",
+            f"I found no hospital named {_format_name_list(requested_names)}.",
             clarification_type="provider_name",
         )
 
@@ -636,7 +614,7 @@ def _resolve_provider_group_name(value: Any, user_sub: str, job_id: Optional[str
     groups = _list_accessible_provider_groups(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
     if not groups:
         raise OriginScopeResolutionError(
-            "I could not load accessible provider groups to resolve the requested scope.",
+            "You do not have access to any provider group.",
             clarification_type="provider_group_name",
         )
 
@@ -686,13 +664,7 @@ def _resolve_country_scope(value: Any, country_code: Optional[str], user_sub: st
             clarification_type="country_code",
         )
 
-    resolved_country = client.resolve_country_code(
-        user_sub=user_sub,
-        job_id=job_id,
-        country_input=raw_country,
-        trace_id=trace_id,
-        raise_on_error=False,
-    )
+    resolved_country = _country_code(raw_country, user_sub=user_sub, job_id=job_id, trace_id=trace_id)
     if not resolved_country:
         raise OriginScopeResolutionError(
             f"I could not recognize '{raw_country}' as a valid country name or code. Please use a country name or ISO 2-letter code (e.g. 'Denmark' or 'DK').",
@@ -736,8 +708,6 @@ def _resolve_country_scope(value: Any, country_code: Optional[str], user_sub: st
 
 
 def _infer_country_code_from_data_origin(data_origin: S.DataOriginSpec, user_sub: str, job_id: Optional[str], trace_id: str) -> Optional[str]:
-    client = get_analytics_center_client()
-
     provider_ids = list(cast(Optional[List[int]], getattr(data_origin, "provider_id", None)) or [])
     if provider_ids:
         providers = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
@@ -754,13 +724,7 @@ def _infer_country_code_from_data_origin(data_origin: S.DataOriginSpec, user_sub
             country = _provider_country_code(provider)
             if not country:
                 continue
-            resolved_country = client.resolve_country_code(
-                user_sub=user_sub,
-                job_id=job_id,
-                country_input=country,
-                trace_id=trace_id,
-                raise_on_error=False,
-            )
+            resolved_country = _country_code(country, user_sub=user_sub, job_id=job_id, trace_id=trace_id)
             if resolved_country:
                 return resolved_country
 
@@ -780,13 +744,7 @@ def _infer_country_code_from_data_origin(data_origin: S.DataOriginSpec, user_sub
             country = _provider_group_country_code(group)
             if not country:
                 continue
-            resolved_country = client.resolve_country_code(
-                user_sub=user_sub,
-                job_id=job_id,
-                country_input=country,
-                trace_id=trace_id,
-                raise_on_error=False,
-            )
+            resolved_country = _country_code(country, user_sub=user_sub, job_id=job_id, trace_id=trace_id)
             if resolved_country:
                 return resolved_country
 
