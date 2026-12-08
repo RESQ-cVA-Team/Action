@@ -148,6 +148,13 @@ def _emit_next_metric_followup(
     )
 
 
+def _scope_option_buttons(clarification_type: Optional[str], options: List[str]) -> List[Dict[str, str]]:
+    """A button per hospital or group a scope clarification offers; it answers with the name."""
+    if clarification_type not in ("provider_name", "provider_group_name"):
+        return []
+    return [{"title": option, "payload": option} for option in options]
+
+
 # The button offering a chart type in a chart_type clarification.
 _CHART_TYPE_BUTTON_KEYS = {"BAR": "action.visualization.show_as_bar_chart"}
 
@@ -1230,7 +1237,7 @@ class ActionOneShotGenerateVisualization(LongAction):
                             "message": clarification_message,
                         }
                     )
-                    ctx.say(text=clarification_message)
+                    ctx.say(text=clarification_message, buttons=_scope_option_buttons(e.clarification_type, e.clarification_options))
                     return None
 
                 logger.exception(
