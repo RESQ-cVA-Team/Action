@@ -242,7 +242,9 @@ class Dimension:
             raw = getattr(val, "value", str(val))
             return get_stroke_label(str(raw).upper(), language)
         if isinstance(self.spec, (GroupByAge, GroupByNIHSS)):
-            return f"{cat.min}-{cat.max}"
+            # Whole numbers from min up to, not including, max.
+            last = cat.max - 1
+            return str(cat.min) if last <= cat.min else f"{cat.min}-{last}"
         if isinstance(self.spec, GroupByBoolean):
             answer = chart_text("label_yes" if cat else "label_no", language)
             return f"{get_boolean_label(self.spec.boolean_type, language)}: {answer}"

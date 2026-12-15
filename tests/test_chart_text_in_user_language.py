@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from src.domain.dto.charts.types import ChartPoint, ChartSeries
-from src.domain.langchain.schema import ChartSpec, GroupByBoolean, GroupBySex, MetricSpec, OriginScopeSpec, StrokeFilter
+from src.domain.langchain.schema import Bucket, ChartSpec, GroupByAge, GroupByBoolean, GroupBySex, MetricSpec, OriginScopeSpec, StrokeFilter
 from src.executors.mapping.chart_builder import build_chart_dto
 from src.executors.mapping.series_mapper import map_metrics_payload_to_series
 from src.executors.orchestration import plan_executor
@@ -50,6 +50,11 @@ class ChartTextTests(unittest.TestCase):
         dimension = Dimension(GroupByBoolean(boolean_type="THROMBOLYSIS"))
         self.assertTrue(dimension.label_for(True, "cs").endswith(": Ano"))
         self.assertTrue(dimension.label_for(False, "el").endswith(": Όχι"))
+
+    def test_a_band_names_the_values_it_counts(self) -> None:
+        bands = [Bucket(min=0, max=1), Bucket(min=1, max=5), Bucket(min=80, max=120)]
+        dimension = Dimension(GroupByAge(buckets=bands))
+        self.assertEqual([dimension.label_for(band, "en") for band in bands], ["0", "1-4", "80-119"])
 
 
 class ScopeNameTests(unittest.TestCase):
