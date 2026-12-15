@@ -88,12 +88,9 @@ class MetricRequestFactoryTests(unittest.TestCase):
         self.assertEqual(distribution_options.bin_count, expected_layout.bin_count)
         self.assertEqual(distribution_options.lower_bound, int(expected_layout.lower_bound))
         self.assertEqual(distribution_options.upper_bound, int(expected_layout.upper_bound))
-        self.assertIsNotNone(request.metric_options)
-        metric_options = request.metric_options
-        self.assertIsNotNone(metric_options)
-        metric_options_value = cast(Any, metric_options)
-        self.assertEqual(metric_options_value.lower_boundary, int(expected_layout.lower_bound))
-        self.assertEqual(metric_options_value.upper_boundary, int(expected_layout.upper_bound))
+        # The statistics are computed over the range the user asked for, as asked.
+        metric_options = cast(Any, request.metric_options)
+        self.assertEqual((metric_options.lower_boundary, metric_options.upper_boundary), (10, 180))
         self.assertIsNone(derived_axes)
         self.assertEqual(metric_data_origins, [None])
         self.assertEqual(metric_scope_labels, [None])
@@ -146,12 +143,8 @@ class MetricRequestFactoryTests(unittest.TestCase):
         self.assertEqual(distribution_options.bin_count, 9)
         self.assertEqual(distribution_options.lower_bound, _DTN_MIN)
         self.assertEqual(distribution_options.upper_bound, 130)
-        self.assertIsNotNone(request.metric_options)
-        metric_options = request.metric_options
-        self.assertIsNotNone(metric_options)
-        metric_options_value = cast(Any, metric_options)
-        self.assertEqual(metric_options_value.lower_boundary, _DTN_MIN)
-        self.assertEqual(metric_options_value.upper_boundary, 130)
+        metric_options = cast(Any, request.metric_options)
+        self.assertEqual((metric_options.lower_boundary, metric_options.upper_boundary), (None, 130))
 
     def test_explicit_bucket_count_override_still_wins_over_pretty_defaults(self) -> None:
         plan_chart = ChartSpec(

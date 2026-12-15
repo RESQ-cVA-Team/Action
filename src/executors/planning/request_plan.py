@@ -70,6 +70,12 @@ def _build_case_filter(chart_filter: Optional[Any], filter_dims: List[Dimension]
     return LogicalFilter(operator="AND", children=merged_children), label_parts  # type: ignore[arg-type]
 
 
+def drawn_as_rows(group_by_field: Optional[str], add_time_period_labels: bool, is_filter_grouped: bool, one_point_per_row: bool) -> bool:
+    """Whether a request is drawn as one point per row (a group, period or
+    filtered category, or a box) rather than as the histogram of its cases."""
+    return bool(group_by_field) or add_time_period_labels or is_filter_grouped or one_point_per_row
+
+
 def build_primary_request_specs(
     metric_requests: List[MetricRequest],
     metric_data_origins: Optional[Sequence[Optional[DataOrigin]]],
@@ -92,6 +98,8 @@ def build_primary_request_specs(
 ) -> List[RequestSpec]:
     specs: List[RequestSpec] = []
     per_metric_data_origin = any(origin is not None for origin in (metric_data_origins or []))
+    if drawn_as_rows(group_by_field, batched_time_enabled, bool(filter_dims), one_point_per_row):
+        metric_requests = [metric_request.without_distribution() for metric_request in metric_requests]
 
     def category_views_for(indices: Sequence[int]) -> Dict[str, CategoryView]:
         views = category_views or []

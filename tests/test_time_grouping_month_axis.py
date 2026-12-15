@@ -33,7 +33,6 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 median=None,
                 mean=14.0,
                 case_count=[],
-                d1=None,
             ),
             grouped_by=None,
             time_period=SimpleNamespace(start_date="2023-02-01", end_date="2023-02-28"),
@@ -62,7 +61,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
         """
         kpis = [
             SimpleNamespace(
-                kpi1=SimpleNamespace(median=None, mean=float(i), case_count=[], d1=None),
+                kpi1=SimpleNamespace(median=None, mean=float(i), case_count=[]),
                 grouped_by=None,
                 time_period=SimpleNamespace(start_date=f"2026-07-{6 + i:02d}", end_date=f"2026-07-{6 + i:02d}"),
                 data_origin=None,
@@ -86,7 +85,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
 
     def test_map_metrics_payload_to_series_uses_quarter_label_for_calendar_quarter(self) -> None:
         kpi = SimpleNamespace(
-            kpi1=SimpleNamespace(median=None, mean=14.0, case_count=[], d1=None),
+            kpi1=SimpleNamespace(median=None, mean=14.0, case_count=[]),
             grouped_by=None,
             time_period=SimpleNamespace(start_date="2023-04-01", end_date="2023-06-30"),
             data_origin=None,
@@ -106,7 +105,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
 
     def test_map_metrics_payload_to_series_uses_year_label_for_calendar_year(self) -> None:
         kpi = SimpleNamespace(
-            kpi1=SimpleNamespace(median=None, mean=14.0, case_count=[], d1=None),
+            kpi1=SimpleNamespace(median=None, mean=14.0, case_count=[]),
             grouped_by=None,
             time_period=SimpleNamespace(start_date="2023-01-01", end_date="2023-12-31"),
             data_origin=None,
@@ -129,7 +128,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
         quarter/year boundary must fall back to full date precision, not be
         mistaken for one of those and mislabeled."""
         kpi = SimpleNamespace(
-            kpi1=SimpleNamespace(median=None, mean=14.0, case_count=[], d1=None),
+            kpi1=SimpleNamespace(median=None, mean=14.0, case_count=[]),
             grouped_by=None,
             time_period=SimpleNamespace(start_date="2023-02-06", end_date="2023-02-12"),
             data_origin=None,
@@ -153,7 +152,6 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 median=None,
                 mean=None,
                 case_count=[],
-                d1=None,
             ),
             grouped_by=None,
             time_period=SimpleNamespace(start_date="2023-03-01", end_date="2023-03-31"),
@@ -181,7 +179,6 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 median=14.0,
                 mean=None,
                 case_count=[],
-                d1=None,
             ),
             grouped_by=None,
             time_period=None,
@@ -222,7 +219,6 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 median=None,
                 mean=None,
                 case_count=["not-a-number"],
-                d1=None,
             ),
             grouped_by=SimpleNamespace(group_item_name="MALE"),
             time_period=SimpleNamespace(start_date="2023-03-01", end_date="2023-03-31"),
@@ -260,8 +256,8 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 median=42.0,
                 mean=99.0,
                 case_count=[7],
-                d1=SimpleNamespace(edges=[0, 10, 20], case_count=[1, 2, 3]),
             ),
+            kpi2=SimpleNamespace(d1=SimpleNamespace(edges=[0, 10, 20], case_count=[1, 2, 3])),
             grouped_by=None,
             time_period=None,
             data_origin=None,
@@ -280,7 +276,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
 
         self.assertEqual(len(series), 1)
         self.assertEqual(len(series[0].data), 1, "must be one aggregate point, not the full d1 distribution")
-        self.assertEqual(series[0].data[0].y, 42.0, "must use kpi1.median, not d1's histogram values")
+        self.assertEqual(series[0].data[0].y, 42.0, "must use kpi1.median, not the histogram's values")
         self.assertIn("10-20", series[0].name)
 
     def test_map_metrics_payload_to_series_raises_when_distribution_d1_missing(self) -> None:
@@ -289,7 +285,6 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 median=14.0,
                 mean=None,
                 case_count=[],
-                d1=None,
             ),
             grouped_by=None,
             time_period=None,

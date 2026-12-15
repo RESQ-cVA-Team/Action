@@ -99,6 +99,7 @@
       "hospitals_not_sharing": "Hospitals that don't share their data ({left_out} of {total}) are left out.",
       "no_usable_data": "No usable data came back for {label}.",
       "unanswered": "{metric}, {scope}: {unanswered} of {total} cases have no recorded answer and are not counted.",
+      "outside_range": "{metric}, {scope}: {outside} of {total} cases lie outside {range} and are not shown.",
       "options_overlap": "{metric}: a case can have several options, so they are not counted together and their shares don't add up to 100 %."
     },
     "chart": {
@@ -135,8 +136,9 @@
         "count": "count"
       },
       "range": "{start} to {end}",
-      "from_date": "from {start}",
-      "until_date": "up to {end}",
+      "from": "from {start}",
+      "up_to": "up to {end}",
+      "values": "values {range}",
       "other": "other",
       "cohort_a": "Cohort A",
       "cohort_b": "Cohort B",

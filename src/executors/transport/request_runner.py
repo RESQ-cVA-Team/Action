@@ -21,21 +21,6 @@ GraphQLQueryCallback = Callable[[Dict[str, Any]], None]
 MetricsPayload = Dict[str, Metric]
 
 
-def _is_stats_only_request(
-    req: GraphQLQueryRequest,
-    group_by_field: Optional[str],
-    add_time_period_labels: bool,
-    is_filter_grouped: bool,
-) -> bool:
-    metrics = getattr(req, "metrics", None)
-    if not isinstance(metrics, list) or not metrics:
-        return False
-    if group_by_field is not None or add_time_period_labels or is_filter_grouped:
-        return False
-    typed_metrics = cast(List[Any], metrics)
-    return all(not bool(getattr(metric, "include_distribution", False)) and not bool(getattr(metric, "include_labels", False)) for metric in typed_metrics)
-
-
 # "Custom groups contain providers without permission (no data sharing). Invalid groups: scope (25, 26, ...)"
 _NOT_SHARING = re.compile(r"no data sharing.*?\b" + re.escape(SCOPE_GROUP_NAME) + r" \(([\d,\s]+)\)", re.IGNORECASE | re.DOTALL)
 
@@ -281,26 +266,6 @@ async def run_graphql_request(
             raise ValueError(f"Invalid GraphQL metrics payload: metric {metric_alias!r} has non-list kpi_group")
         typed_kpi_groups = cast(List[Any], kpi_groups)
         kpi_group_count += len(typed_kpi_groups)
-
-    if _is_stats_only_request(
-        req=req,
-        group_by_field=group_by_field,
-        add_time_period_labels=add_time_period_labels,
-        is_filter_grouped=is_filter_grouped,
-    ):
-        logger.debug(
-            "[plan_executor] Stats-only GraphQL request completed without series mapping",
-            extra=_runner_log_context(
-                event="request_runner.stats_only_request_completed",
-                outcome="success",
-                request_label=request_label,
-                query_hash=q_hash,
-                group_by_field=group_by_field,
-                metric_count=metric_count,
-                kpi_group_count=kpi_group_count,
-            ),
-        )
-        return [], metrics_payload
 
     series = map_metrics_payload_to_series(
         metrics_payload=metrics_payload,

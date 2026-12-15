@@ -106,14 +106,14 @@ FilterType = Union[LogicalFilter, IntegerFilter, BooleanFilter, SexFilter, Strok
 
 
 class MetricOptions(BaseModel):
-    """Options for metric calculation"""
+    """The value range the statistics are computed over (kpiOptions); either side may be open."""
 
     lower_boundary: Optional[int] = Field(default=None, alias="lowerBoundary")
     upper_boundary: Optional[int] = Field(default=None, alias="upperBoundary")
 
 
 class DistributionOptions(BaseModel):
-    """Options for distribution calculation"""
+    """The histogram's bins and the range they cover."""
 
     bin_count: int = Field(default=20, alias="binCount")
     lower_bound: int = Field(alias="lowerBound")
@@ -134,20 +134,32 @@ class MetricRequest(BaseModel):
     metric_options: Optional[MetricOptions] = Field(default=None, alias="metricOptions")
     distribution_options: Optional[DistributionOptions] = Field(default=None, alias="distributionOptions")
 
+    @property
+    def response_alias(self) -> str:
+        """The key of this metric in the response."""
+        return self.alias or f"metric_{self.metric_type.value}"
+
     def with_stats(self) -> "MetricRequest":
         """Builder method: include statistical measures"""
         self.include_stats = True
         return self
 
+    def with_value_range(self, lower: Optional[int], upper: Optional[int]) -> "MetricRequest":
+        """Builder method: compute the statistics only over cases whose value lies in this range."""
+        if lower is not None or upper is not None:
+            self.metric_options = MetricOptions(lowerBoundary=lower, upperBoundary=upper)
+        return self
+
     def with_distribution(self, bin_count: int = 20, lower: int = 0, upper: int = 100) -> "MetricRequest":
-        """Builder method: include distribution data"""
+        """Builder method: include a histogram over lower to upper. Its range
+        doesn't restrict the statistics, which are fetched apart from it."""
         self.include_distribution = True
         self.distribution_options = DistributionOptions(binCount=bin_count, lowerBound=lower, upperBound=upper)
-        if not self.metric_options:
-            self.metric_options = MetricOptions()
-        self.metric_options.lower_boundary = lower
-        self.metric_options.upper_boundary = upper
         return self
+
+    def without_distribution(self) -> "MetricRequest":
+        """The same request without its histogram."""
+        return self.model_copy(update={"include_distribution": False, "distribution_options": None})
 
     def with_categorical(self) -> "MetricRequest":
         """Builder method: request category labels + bare per-category kpi counts.
@@ -360,7 +372,7 @@ class GraphQLQueryGenerator:
     def _generate_metric_field(metric: MetricRequest) -> str:
         """Generate GraphQL field for a metric request"""
 
-        alias = metric.alias or f"metric_{metric.metric_type.value}"
+        alias = metric.response_alias
 
         kpi_fields = ["caseCount"]
 
@@ -371,16 +383,6 @@ class GraphQLQueryGenerator:
                 # (median/mean/variance/confidence intervals/quartiles); those
                 # only apply to continuous metrics.
                 kpi_fields.extend(["median", "mean", "variance", "confidenceIntervalMean", "confidenceIntervalMedian", "interquartileRange", "quartiles"])
-
-        if metric.include_distribution and metric.distribution_options:
-            kpi_fields.append(f"""
-                d1: distribution(binCount: {metric.distribution_options.bin_count}) {{
-                    edges
-                    caseCount
-                    percents
-                    normalizedPercents
-                }}
-            """)
 
         kpi_options = ""
         if metric.metric_options and not metric.include_labels:
@@ -401,6 +403,21 @@ class GraphQLQueryGenerator:
             }}
         """
         ]
+
+        # The histogram needs a range, and a range given to kpi() also limits
+        # its statistics, so the histogram has a kpi of its own.
+        distribution = metric.distribution_options
+        if metric.include_distribution and distribution is not None:
+            kpi_group_fields.append(f"""
+                kpi2: kpi(kpiOptions: {{lowerBoundary: {distribution.lower_bound}, upperBoundary: {distribution.upper_bound}}}) {{
+                    d1: distribution(binCount: {distribution.bin_count}) {{
+                        edges
+                        caseCount
+                        percents
+                        normalizedPercents
+                    }}
+                }}
+            """)
 
         if metric.include_grouping:
             kpi_group_fields.append("""

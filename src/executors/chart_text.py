@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from src.shared.i18n import translate
 
@@ -19,3 +19,14 @@ def unit_text(unit: str, language: str) -> str:
 
 def range_text(start: str, end: str, language: str) -> str:
     return chart_text("range", language, start=start, end=end)
+
+
+def value_range_text(lower: Optional[float], upper: Optional[float], unit: Optional[str], language: str) -> str:
+    """A value range with its unit ("0 to 60 min"); either side may be open ("from 60 min")."""
+    if lower is not None and upper is not None:
+        text = range_text(f"{lower:g}", f"{upper:g}", language)
+    elif lower is not None:
+        text = chart_text("from", language, start=f"{lower:g}")
+    else:
+        text = chart_text("up_to", language, end=f"{upper:g}")
+    return f"{text} {unit_text(unit, language)}" if unit else text

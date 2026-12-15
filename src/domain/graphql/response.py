@@ -77,13 +77,19 @@ class Kpi1(BaseModel):
         default=None, alias="interquartileRange"
     )
     quartiles: Optional[List[Optional[float]]] = None
-    d1: Optional[D1] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
 
+class Kpi2(BaseModel):
+    """The histogram, fetched over its own range."""
+
+    d1: Optional[D1] = None
+
+
 class MetricKpiGroup(BaseModel):
     kpi1: Optional[Kpi1] = None
+    kpi2: Optional[Kpi2] = None
     grouped_by: Optional[GroupedBy] = Field(default=None, alias="groupedBy")
     time_period: Optional[TimePeriodRef] = Field(default=None, alias="timePeriod")
     data_origin: Optional[DataOriginRef] = Field(default=None, alias="dataOrigin")

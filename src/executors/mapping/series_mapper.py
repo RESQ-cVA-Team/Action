@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, cast
 
 from src.domain.dto.charts.types import ChartPoint, ChartSeries
-from src.executors.planning.request_plan import CategoryView
+from src.executors.planning.request_plan import CategoryView, drawn_as_rows
 from src.executors.planning.ssot_metric_defaults import (
     build_distribution_bin_ranges,
     format_distribution_point_label,
@@ -321,15 +321,9 @@ def map_metrics_payload_to_series(
             server_label = kpi.grouped_by.group_item_name if kpi.grouped_by else None
             origin_label = _origin_label_from_kpi_group(kpi)
 
-            # is_filter_grouped: this request's category (an age/NIHSS bucket, a
-            # boolean split) was realized as a client-side case filter rather
-            # than a server groupBy -- group_by_field is correctly None for
-            # these (GraphQL has no native groupBy for arbitrary buckets), but
-            # each such request still represents exactly one category, so it
-            # needs the same single-aggregate-point-per-series treatment as a
-            # real server groupBy, not the plain-distribution-histogram path.
-            is_grouped_or_time = bool(group_by_field) or add_time_period_labels or is_filter_grouped or one_point_per_row
-            if is_grouped_or_time:
+            kpi2 = getattr(kpi, "kpi2", None)
+            histogram = kpi2.d1 if kpi2 is not None else None
+            if drawn_as_rows(group_by_field, add_time_period_labels, is_filter_grouped, one_point_per_row):
                 x_value: str
                 tp_start: Optional[str] = None
                 tp_end: Optional[str] = None
@@ -413,7 +407,7 @@ def map_metrics_payload_to_series(
                 )
                 continue
 
-            if not metric_labels and not kpi.kpi1.d1 and len(case_counts) == 1 and _known_cases(kpi.kpi1) is not None:
+            if not metric_labels and not histogram and len(case_counts) == 1 and _known_cases(kpi.kpi1) is not None:
                 # Boolean-shaped Enum metric (e.g. WAKEUP_STROKE): backend returns a single
                 # caseCount (the "true"/first-category count) with no labels array. Fall back
                 # to the SSOT's own category labels and derive the complement count.
@@ -423,7 +417,7 @@ def map_metrics_payload_to_series(
                     case_counts = [case_counts[0], cast(int, _known_cases(kpi.kpi1)) - case_counts[0]]
                     derived_complement = True
 
-            if not kpi.kpi1.d1 and not metric_labels:
+            if not histogram and not metric_labels:
                 raise ValueError("Distribution KPI payload is missing d1 histogram/series data.")
 
             parts: List[str] = []
@@ -450,11 +444,11 @@ def map_metrics_payload_to_series(
 
             series_name = " — ".join(parts) if parts else metric_label_from_alias(metric_name, language)
 
-            if kpi.kpi1.d1:
-                bin_values: List[Any] = list(kpi.kpi1.d1.case_count)
+            if histogram:
+                bin_values: List[Any] = list(histogram.case_count)
                 if value_mode == "percent":
-                    bin_values = _percent_values(getattr(kpi.kpi1.d1, "percents", None), bin_values)
-                points = _distribution_points_from_backend(metric_code, kpi.kpi1.d1.edges, bin_values)
+                    bin_values = _percent_values(getattr(histogram, "percents", None), bin_values)
+                points = _distribution_points_from_backend(metric_code, histogram.edges, bin_values)
             else:
                 # Categorical (Enum) metric: labels and caseCount are parallel arrays,
                 # one entry per category (e.g. male/female/unknown), not a numeric histogram.

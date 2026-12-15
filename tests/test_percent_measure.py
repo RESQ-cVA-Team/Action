@@ -12,10 +12,11 @@ from src.executors.planning.ssot_metric_defaults import get_enum_labels
 from src.planners.langchain.request_orchestrator import _decision_stage
 
 
-def _kpi(**kpi1):
-    base = {"median": None, "mean": None, "case_count": [], "d1": None, "cohort_size": None, "normalized_cohort_size": None, "percents": None}
+def _kpi(d1=None, **kpi1):
+    base = {"median": None, "mean": None, "case_count": [], "cohort_size": None, "normalized_cohort_size": None, "percents": None}
     base.update(kpi1)
-    return SimpleNamespace(kpi1=SimpleNamespace(**base), grouped_by=None, time_period=None, data_origin=None)
+    kpi2 = SimpleNamespace(d1=d1) if d1 is not None else None
+    return SimpleNamespace(kpi1=SimpleNamespace(**base), kpi2=kpi2, grouped_by=None, time_period=None, data_origin=None)
 
 
 def _map(payload, value_mode, **kwargs):

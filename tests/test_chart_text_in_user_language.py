@@ -66,7 +66,7 @@ class ScopeNameTests(unittest.TestCase):
 class CategoryNameTests(unittest.TestCase):
     def _series(self, language: str, **kwargs):
         kpi = SimpleNamespace(
-            kpi1=SimpleNamespace(median=None, mean=None, case_count=[30, 10], d1=None, cohort_size=45, normalized_cohort_size=[40], percents=None),
+            kpi1=SimpleNamespace(median=None, mean=None, case_count=[30, 10], cohort_size=45, normalized_cohort_size=[40], percents=None),
             grouped_by=None,
             time_period=None,
             data_origin=None,

@@ -29,8 +29,7 @@ _PER_QUARTER = {"time": {"grain": "QUARTER", "window": {"start_date": "2025-01-0
 
 
 def _row(median: Any, q1: float, q3: float, quarter: str = "") -> Dict[str, Any]:
-    distribution = {"edges": [0, 10, 20], "caseCount": [5, 95], "percents": [5, 95], "normalizedPercents": [5, 95]}
-    row: Dict[str, Any] = {"kpi1": {"caseCount": [100], "median": median, "quartiles": [q1, q3], "d1": distribution}}
+    row: Dict[str, Any] = {"kpi1": {"caseCount": [100], "median": median, "quartiles": [q1, q3]}}
     if median is None:
         row["kpi1"] = {"caseCount": [0], "median": None, "quartiles": None}
     if quarter:

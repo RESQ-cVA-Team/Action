@@ -19,7 +19,7 @@ from src.domain.graphql.request import StrokeFilter as GQLStrokeFilter
 from src.domain.graphql.request import TimePeriod, create_and_filter, default_time_bounds
 from src.domain.graphql.response import Metric
 from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTestSpec, ValueSpec, overlapping_options
-from src.executors.chart_text import chart_text, range_text
+from src.executors.chart_text import chart_text, range_text, value_range_text
 from src.executors.graphql.client import GraphQLProxyClient
 from src.executors.mapping.chart_builder import build_chart_dto, format_filter_text, trim_numeric_chart_zero_tails
 from src.executors.mapping.filter_mapper import to_gql_filter
@@ -51,6 +51,7 @@ from src.executors.planning.value_plan import value_chart, value_period
 from src.executors.transport.request_runner import run_graphql_request
 from src.shared.ssot_loader import (
     get_metric_name,
+    get_metric_unit,
     get_statistics_metric_enum_map,
     resolve_groupby_canonical,
 )
@@ -912,9 +913,9 @@ def _sampled_period_from_specs(specs: List[RequestSpec], language: str) -> Optio
             return start_text
         return range_text(start_text, end_text, language)
     if start_text:
-        return chart_text("from_date", language, start=start_text)
+        return chart_text("from", language, start=start_text)
     if end_text:
-        return chart_text("until_date", language, end=end_text)
+        return chart_text("up_to", language, end=end_text)
     return None
 
 
@@ -994,6 +995,31 @@ def _unanswered_notices(request_results: List[RequestExecutionResult], language:
         Notice(key="action.notes.unanswered", params={"metric": metric, "scope": scope, "unanswered": str(unanswered), "total": str(total)})
         for (metric, scope), (unanswered, total) in sorted(tallies.items())
         if unanswered > 0
+    ]
+
+
+def _outside_range_notices(request_results: List[RequestExecutionResult], language: str) -> List[Notice]:
+    """For each histogram's metric and scope, the cases whose values lie
+    outside the range its bins cover."""
+    tallies: Dict[tuple[str, str, str], List[int]] = {}
+    for result in request_results:
+        requests = {metric_request.response_alias: metric_request for metric_request in result.spec.req.metrics}
+        for alias, metric in (result.metrics_payload or {}).items():
+            distribution = requests[alias].distribution_options if alias in requests else None
+            for kpi in metric.kpi_group:
+                histogram = kpi.kpi2.d1 if kpi.kpi2 is not None else None
+                if histogram is None or kpi.kpi1 is None or distribution is None:
+                    continue
+                code = str(requests[alias].metric_type.value)
+                shown_range = value_range_text(distribution.lower_bound, distribution.upper_bound, get_metric_unit(code), language)
+                tally = tallies.setdefault((metric_label_from_alias(alias, language), _request_scope_label(result.spec, language), shown_range), [0, 0])
+                total = _known_and_unanswered(kpi.kpi1)[0] or 0
+                tally[0] += max(0, total - sum(histogram.case_count))
+                tally[1] += total
+    return [
+        Notice(key="action.notes.outside_range", params={"metric": metric, "scope": scope, "outside": str(outside), "total": str(total), "range": shown_range})
+        for (metric, scope, shown_range), (outside, total) in sorted(tallies.items())
+        if outside > 0
     ]
 
 
@@ -1400,6 +1426,7 @@ async def execute_plan_async(
                 missing_labels = ", ".join(sorted(set(empty_scope_labels)))
                 request_warnings.append(Notice(key="action.notes.no_data", params={"labels": missing_labels}))
             request_warnings.extend(_unanswered_notices(request_results, language))
+            request_warnings.extend(_outside_range_notices(request_results, language))
 
             for warning_msg in request_warnings:
                 if warning_msg not in response.warnings:

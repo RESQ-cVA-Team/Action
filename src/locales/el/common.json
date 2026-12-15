@@ -99,6 +99,7 @@
       "hospitals_not_sharing": "Τα νοσοκομεία που δεν μοιράζονται τα δεδομένα τους ({left_out} από {total}) παραλείπονται.",
       "no_usable_data": "Δεν επιστράφηκαν αξιοποιήσιμα δεδομένα για {label}.",
       "unanswered": "{metric}, {scope}: {unanswered} από {total} περιστατικά δεν έχουν καταγεγραμμένη απάντηση και δεν υπολογίζονται.",
+      "outside_range": "{metric}, {scope}: {outside} από {total} περιστατικά βρίσκονται εκτός του εύρους {range} και δεν εμφανίζονται.",
       "options_overlap": "{metric}: ένα περιστατικό μπορεί να έχει πολλές επιλογές, οπότε δεν αθροίζονται και τα ποσοστά τους δεν δίνουν μαζί 100 %."
     },
     "chart": {
@@ -135,8 +136,9 @@
         "count": "πλήθος"
       },
       "range": "{start} έως {end}",
-      "from_date": "από {start}",
-      "until_date": "έως {end}",
+      "from": "από {start}",
+      "up_to": "έως {end}",
+      "values": "τιμές {range}",
       "other": "άλλο",
       "cohort_a": "Ομάδα Α",
       "cohort_b": "Ομάδα Β",

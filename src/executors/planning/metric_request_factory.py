@@ -50,6 +50,13 @@ def numeric_request_bounds(plan_chart: S.ChartSpec, metric_code: str) -> tuple[i
     return lower, upper
 
 
+def user_value_range(plan_chart: S.ChartSpec) -> tuple[Optional[int], Optional[int]]:
+    """The value range the user asked for, either side open; (None, None) without one."""
+    resolution = plan_chart.numeric_resolution
+    domain = resolution.value_domain if resolution is not None else None
+    return (domain.lower_bound, domain.upper_bound) if domain is not None else (None, None)
+
+
 def _resolve_numeric_request_options(
     plan_chart: S.ChartSpec,
     metric_code: str,
@@ -148,7 +155,7 @@ def build_metric_requests(
                 bin_count=resolved_bins,
                 lower=resolved_min,
                 upper=resolved_max,
-            )
+            ).with_value_range(*user_value_range(plan_chart))
 
             if len(plan_chart.metrics) == 1 and chart_type_upper == "HISTOGRAM":
                 derived_axes = get_histogram_axes(metric.metric, resolved_min, resolved_max, language)
