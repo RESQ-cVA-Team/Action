@@ -537,6 +537,25 @@ SplitKindType = [
     "CANONICAL",
 ]
 
+_SPLIT_KIND_BY_GROUP_BY = {
+    "STROKE_TYPE": "STROKE_TYPE",
+    "SEX_TYPE": "SEX",
+    "SEX": "SEX",
+    "AGE": "AGE",
+    "NIHSS": "NIHSS",
+}
+
+
+def split_kind_for_group_by(field: str) -> str:
+    """The split kind that groups by a GroupByType field."""
+    token = field.strip().upper()
+    if token in _SPLIT_KIND_BY_GROUP_BY:
+        return _SPLIT_KIND_BY_GROUP_BY[token]
+    if token in {item.value for item in BooleanType}:
+        return "BOOLEAN"
+    return "CANONICAL"
+
+
 AxisRoleType = [
     "METRIC_VALUE",
     "TIME",

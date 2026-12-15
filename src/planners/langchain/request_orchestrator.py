@@ -26,6 +26,7 @@ from src.domain.langchain.schema import (
     TimeSemanticsSpec,
     ValueSpec,
     overlapping_options,
+    split_kind_for_group_by,
 )
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm
@@ -950,13 +951,6 @@ def _validate_statistical_test_support(question: str) -> Optional[VisualizationR
 # Raw group_by entity values the NLU lookup table recognises that map directly onto a
 # SplitSpec split kind rather than a time grain or a GroupByType.yml canonical field.
 _DIRECT_SPLIT_KIND_GROUP_BY_TOKENS = {"STROKE_TYPE", "SEX_TYPE", "SEX", "AGE", "NIHSS"}
-_DIRECT_SPLIT_KIND_BY_CANONICAL_FIELD = {
-    "STROKE_TYPE": "STROKE_TYPE",
-    "SEX_TYPE": "SEX",
-    "SEX": "SEX",
-    "AGE": "AGE",
-    "NIHSS": "NIHSS",
-}
 
 _REDUNDANT_SELF_SPLIT_METRICS_BY_KIND = {
     "STROKE_TYPE": {"STROKE_TYPE"},
@@ -1233,7 +1227,7 @@ def _normalize_generated_plan(plan: AnalysisPlan, question: str, entities: Dict[
 def _normalize_plan_semantic_splits(plan: AnalysisPlan) -> AnalysisPlan:
     """Normalize planner split semantics into compiler-supported forms.
 
-    The retrieval compiler expects direct split kinds (STROKE_TYPE/SEX/AGE/NIHSS)
+    The retrieval compiler expects direct split kinds (STROKE_TYPE/SEX/AGE/NIHSS/BOOLEAN)
     for category fan-out. Some generated plans encode these as CANONICAL splits,
     which are valid schema but can fail compilation at runtime.
     """
@@ -1265,12 +1259,8 @@ def _normalize_plan_semantic_splits(plan: AnalysisPlan) -> AnalysisPlan:
                 normalized_splits.append(split)
                 continue
 
-            field = (split.field or "").strip().upper()
-            mapped_kind = _DIRECT_SPLIT_KIND_BY_CANONICAL_FIELD.get(field)
-            if mapped_kind is None and not field and "STROKE_TYPE" in metric_codes:
-                mapped_kind = "STROKE_TYPE"
-
-            if mapped_kind is None:
+            mapped_kind = split_kind_for_group_by(split.field or "")
+            if mapped_kind == "CANONICAL":
                 normalized_splits.append(split)
                 continue
 
@@ -1281,6 +1271,7 @@ def _normalize_plan_semantic_splits(plan: AnalysisPlan) -> AnalysisPlan:
 
             replacement = SplitSpec(
                 kind=mapped_kind,
+                field=split.field if mapped_kind == "BOOLEAN" else None,
                 categories=list(split.categories) if split.categories is not None else None,
                 buckets=list(split.buckets) if split.buckets is not None else None,
             )

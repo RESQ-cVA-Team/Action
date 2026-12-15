@@ -1,98 +1,92 @@
-import ast
-import logging
 import unittest
-from pathlib import Path
-from typing import Any, Dict, List, Optional
 
-from src.domain.langchain import schema as S
+from src.actions import guided_visualization_validation as gv
+from src.actions.guided_visualization_validation import build_guided_plan
+from src.domain.langchain.schema import AnalysisPlan, AnalysisSemanticsSpec, ChartSpec, MeasureSemanticsSpec, MetricSpec, SplitSpec
+from src.executors.planning.query_compiler import compile_chart_grouping
+from src.planners.langchain.request_orchestrator import _normalize_plan_semantic_splits
+from src.shared.ssot_loader import get_canonical_values
 
 
-def _load_build_guided_plan():
-    source_path = Path(__file__).resolve().parents[1] / "src" / "actions" / "guided_visualization_validation.py"
-    source = source_path.read_text(encoding="utf-8")
-    module_ast = ast.parse(source, filename=str(source_path))
+class _Dispatcher:
+    def __init__(self) -> None:
+        self.messages = []
 
-    required = {
-        "_optional_slot_value",
-        "_default_semantic_intent",
-        "_default_semantic_measure",
-        "_semantic_grouping",
-        "parse_guided_scope",
-        "build_guided_plan",
-    }
-    selected = [
-        node
-        for node in module_ast.body
-        if isinstance(node, ast.FunctionDef) and node.name in required
-    ]
+    def utter_message(self, text=None, **kwargs):
+        self.messages.append(text)
 
-    isolated_module = ast.Module(body=selected, type_ignores=[])
-    ast.fix_missing_locations(isolated_module)
 
-    namespace = {
-        "S": S,
-        "logger": logging.getLogger("test-guided-plan"),
-        "_guided_scope_log_context": lambda **_: {},
-        "Any": Any,
-        "Dict": Dict,
-        "List": List,
-        "Optional": Optional,
-        "SKIP_SENTINEL": "__skip__",
-    }
-    exec(compile(isolated_module, filename=str(source_path), mode="exec"), namespace)
-    return namespace["build_guided_plan"]
+class _Tracker:
+    sender_id = "user-1"
+    slots = {}
+    latest_message = {"text": "", "entities": [], "metadata": {}}
+
+    def get_slot(self, name):
+        return None
+
+
+def _guided_chart(group_by: str) -> ChartSpec:
+    plan = build_guided_plan(slots={"metric": "DTN", "chart_type": "BAR", "group_by": group_by}, user_sub="user-1", trace_id="trace-1")
+    return plan.charts[0]
 
 
 class GuidedVisualizationSemanticsTests(unittest.TestCase):
     def test_build_guided_plan_translates_canonical_grouping_to_semantic_split(self) -> None:
-        build_guided_plan = _load_build_guided_plan()
         plan = build_guided_plan(
-            slots={
-                "metric": "DTN",
-                "chart_type": "BAR",
-                "group_by": "FIRST_CONTACT_PLACE",
-                "stroke_type": "ISCHEMIC",
-            },
+            slots={"metric": "DTN", "chart_type": "BAR", "group_by": "FIRST_CONTACT_PLACE", "stroke_type": "ISCHEMIC"},
             user_sub="user-1",
             trace_id="trace-1",
         )
-
-        self.assertIsNotNone(plan.charts)
-        chart = plan.charts[0]
-        self.assertIsNotNone(chart.semantics)
-        semantics = chart.semantics
-        self.assertIsNotNone(semantics)
+        semantics = plan.charts[0].semantics
         self.assertEqual(semantics.intent, "COMPARISON")
-        self.assertIsNotNone(semantics.measure)
         self.assertEqual(semantics.measure.type, "DISTRIBUTION")
-        self.assertIsNotNone(semantics.splits)
-        self.assertEqual(semantics.splits[0].kind, "CANONICAL")
-        self.assertEqual(semantics.splits[0].field, "FIRST_CONTACT_PLACE")
+        self.assertEqual((semantics.splits[0].kind, semantics.splits[0].field), ("CANONICAL", "FIRST_CONTACT_PLACE"))
         self.assertIsNone(semantics.time)
 
     def test_build_guided_plan_translates_time_grain_to_semantic_time(self) -> None:
-        build_guided_plan = _load_build_guided_plan()
-        plan = build_guided_plan(
-            slots={
-                "metric": "DTN",
-                "chart_type": "LINE",
-                "group_by": "month",
-            },
-            user_sub="user-1",
-            trace_id="trace-2",
-        )
-
-        self.assertIsNotNone(plan.charts)
-        chart = plan.charts[0]
-        self.assertIsNotNone(chart.semantics)
-        semantics = chart.semantics
-        self.assertIsNotNone(semantics)
+        plan = build_guided_plan(slots={"metric": "DTN", "chart_type": "LINE", "group_by": "month"}, user_sub="user-1", trace_id="trace-2")
+        semantics = plan.charts[0].semantics
         self.assertEqual(semantics.intent, "TREND")
-        self.assertIsNotNone(semantics.measure)
         self.assertEqual(semantics.measure.type, "MEAN")
-        self.assertIsNotNone(semantics.time)
         self.assertEqual(semantics.time.grain, "MONTH")
         self.assertIsNone(semantics.splits)
+
+    def test_every_grouping_but_hospital_compiles(self) -> None:
+        for code in get_canonical_values("GroupByType.yml"):
+            if code == "HOSPITAL":
+                continue
+            with self.subTest(code=code):
+                self.assertTrue(compile_chart_grouping(_guided_chart(code)).batches)
+
+    def test_groupings_use_their_own_split_kinds(self) -> None:
+        self.assertEqual(_guided_chart("SEX_TYPE").semantics.splits[0].kind, "SEX")
+        self.assertEqual(_guided_chart("BIWEEK").semantics.time.grain, "BIWEEK")
+        boolean = _guided_chart("BEFORE_ONSET_WARFARIN").semantics.splits[0]
+        self.assertEqual((boolean.kind, boolean.field), ("BOOLEAN", "BEFORE_ONSET_WARFARIN"))
+        nihss = _guided_chart("NIHSS").semantics.splits[0]
+        self.assertEqual([(b.min, b.max) for b in nihss.buckets], gv.GUIDED_BUCKETS["NIHSS"])
+
+    def test_grouping_by_hospital_is_refused(self) -> None:
+        dispatcher = _Dispatcher()
+        self.assertEqual(gv.validate_group_by_slot("hospital", dispatcher, _Tracker()), {"group_by": None})
+        self.assertIn("can't be grouped by hospital", dispatcher.messages[0])
+
+    def test_planned_canonical_yes_no_split_becomes_boolean(self) -> None:
+        plan = AnalysisPlan(
+            charts=[
+                ChartSpec(
+                    chart_type="BAR",
+                    metrics=[MetricSpec(metric="DTN")],
+                    semantics=AnalysisSemanticsSpec(
+                        intent="COMPARISON",
+                        measure=MeasureSemanticsSpec(type="MEDIAN"),
+                        splits=[SplitSpec(kind="CANONICAL", field="THROMBECTOMY")],
+                    ),
+                )
+            ]
+        )
+        split = _normalize_plan_semantic_splits(plan).charts[0].semantics.splits[0]
+        self.assertEqual((split.kind, split.field), ("BOOLEAN", "THROMBECTOMY"))
 
 
 if __name__ == "__main__":

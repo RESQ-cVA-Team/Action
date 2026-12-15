@@ -16,6 +16,7 @@ from src.actions.guided_visualization_validation import (
     build_guided_plan,
     guided_slots_clear_events,
     is_skip_signal,
+    validate_group_by_slot,
     validate_guided_hospital_scope,
     validate_optional_catalog_slot,
     validate_required_metric,
@@ -291,15 +292,7 @@ class ValidateGuidedVisualizationForm(FormValidationAction):  # pyright: ignore
     ) -> Dict[Text, Any]:
         if is_skip_signal(slot_value=slot_value, tracker=tracker):
             return {"group_by": SKIP_SENTINEL}
-        language = resolve_language_from_tracker(tracker)
-        return validate_optional_catalog_slot(
-            slot_name="group_by",
-            slot_value=slot_value,
-            dispatcher=dispatcher,
-            tracker=tracker,
-            filename="GroupByType.yml",
-            prompt=translate("action.guided.prompt_group_by", language=language),
-        )
+        return validate_group_by_slot(slot_value=slot_value, dispatcher=dispatcher, tracker=tracker)
 
     def validate_chart_type(
         self,

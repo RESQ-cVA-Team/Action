@@ -71,6 +71,7 @@
       "prompt_stroke_type": "I couldn't match that stroke type. Please enter a valid stroke type or skip.",
       "prompt_sex": "I couldn't match that sex value. Please enter a valid value or skip.",
       "prompt_group_by": "I couldn't match that grouping. Please enter a valid grouping field or skip.",
+      "group_by_hospital": "A guided chart shows the one hospital scope you chose, so it can't be grouped by hospital. To compare hospitals, describe the chart in one message and name each hospital. Choose another grouping or skip.",
       "prompt_chart_type": "I couldn't match that chart type. Please enter a valid chart type or skip."
     },
     "summary": {
