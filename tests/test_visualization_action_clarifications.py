@@ -45,8 +45,8 @@ def _load_helpers():
                         "DTG": {"display_name": "Door-to-groin time"},
                     }
                 ),
-                "get_metric_display_name": staticmethod(
-                    lambda code: {
+                "get_metric_name": staticmethod(
+                    lambda code, language: {
                         "DTN": "Door-to-needle time",
                         "DTG": "Door-to-groin time",
                     }[code]

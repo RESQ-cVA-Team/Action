@@ -25,7 +25,7 @@ def explain_metric(dispatcher: DispatcherLike, raw_metric: str, language: str) -
 
     record = _METRIC_TEXT_LOOKUP.get(norm_key)
     if not record:
-        suggestions = suggest_metrics(_METRIC_TEXT_LOOKUP, max_items=5)
+        suggestions = suggest_metrics(_METRIC_TEXT_LOOKUP, language, max_items=5)
         if suggestions:
             dispatcher.utter_message(
                 text=translate(
@@ -55,7 +55,7 @@ def explain_metric(dispatcher: DispatcherLike, raw_metric: str, language: str) -
         dispatcher.utter_message(text=translate("action.metric.description_not_configured", language=language))
         return
 
-    display_name = ssot_loader.get_metric_display_name(canonical)
+    display_name = ssot_loader.get_metric_name(canonical, language)
 
     header: str
     if display_name and display_name != canonical:

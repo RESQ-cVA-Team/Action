@@ -49,8 +49,8 @@ def test_a_chart_or_values_showing_several_overlapping_options_say_why_they_dont
 
 
 def test_a_pie_or_waterfall_of_overlapping_options_says_why_and_offers_bars() -> None:
-    def outcome(chart_type: str, *metrics: dict):
-        return _validate_options_added_up(AnalysisPlan.model_validate({"charts": [{**_chart(*metrics), "chart_type": chart_type}]}))
+    def outcome(chart_type: str, *metrics: dict, language: str = "en"):
+        return _validate_options_added_up(AnalysisPlan.model_validate({"charts": [{**_chart(*metrics), "chart_type": chart_type}]}), language)
 
     whole = {"metric": "RISK_FACTORS_TYPE"}
     diabetes = {"metric": "RISK_FACTORS_TYPE", "categories": [_DIABETES]}
@@ -63,7 +63,9 @@ def test_a_pie_or_waterfall_of_overlapping_options_says_why_and_offers_bars() ->
     assert outcome("PIE", diabetes) is None
     assert outcome("PIE", {"metric": "STROKE_TYPE"}) is None
     assert outcome("BAR", whole) is None
-    for language, chart in (("en", "A pie chart"), ("cs", "Koláčový graf"), ("el", "γράφημα πίτας")):
-        message, buttons = va._clarification_prompt(pie.clarification_type, pie.clarification_options, language, None, pie.notice)
-        assert message.startswith(pie.notice.params["metric"] + ":") and chart in message
+    for language, chart, name in (("en", "A pie chart", "risk factors type"), ("cs", "Koláčový graf", "typ rizikových faktorů"), ("el", "γράφημα πίτας", "τύπος παραγόντων κινδύνου")):
+        notice = outcome("PIE", whole, language=language).notice
+        assert notice.params["metric"] == name
+        message, buttons = va._clarification_prompt(pie.clarification_type, pie.clarification_options, language, None, notice)
+        assert message.startswith(name + ":") and chart in message
         assert [button["payload"] for button in buttons] == ['/generate_visualization{"chart_type":"BAR"}']

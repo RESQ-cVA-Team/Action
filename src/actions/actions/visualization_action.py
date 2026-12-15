@@ -135,7 +135,7 @@ def _emit_next_metric_followup(
     if not next_metric:
         return
 
-    next_label = ssot_loader.get_metric_display_name(next_metric)
+    next_label = ssot_loader.get_metric_name(next_metric, language)
 
     def text(key: str, metric: str) -> str:
         return translate(key, language=language, params={"metric": metric})
@@ -195,7 +195,7 @@ def _clarification_prompt(
             return fallback_message.strip(), []
         return translate("action.visualization.metric_clarify", language=language), []
 
-    display_names = [ssot_loader.get_metric_display_name(metric_code) for metric_code in canonical_options]
+    display_names = [ssot_loader.get_metric_name(metric_code, language) for metric_code in canonical_options]
     if any(not isinstance(display_name, str) or not display_name.strip() for display_name in display_names):
         if isinstance(fallback_message, str) and fallback_message.strip():
             return fallback_message.strip(), []
