@@ -99,6 +99,7 @@
       "hospitals_not_sharing": "Nemocnice, které nesdílejí svá data ({left_out} z {total}), jsou vynechány.",
       "no_usable_data": "Pro {label} nepřišla žádná použitelná data.",
       "unanswered": "{metric}, {scope}: {unanswered} z {total} případů nemá zaznamenanou odpověď, a proto nejsou započítány.",
+      "outside_range": "{metric}, {scope}: {outside} z {total} případů leží mimo rozsah {range}, a proto nejsou zobrazeny.",
       "options_overlap": "{metric}: jeden případ může mít více možností, proto se nesčítají a jejich podíly dohromady nedávají 100 %."
     },
     "chart": {
@@ -135,8 +136,9 @@
         "count": "počet"
       },
       "range": "{start} až {end}",
-      "from_date": "od {start}",
-      "until_date": "do {end}",
+      "from": "od {start}",
+      "up_to": "do {end}",
+      "values": "hodnoty {range}",
       "other": "ostatní",
       "cohort_a": "Skupina A",
       "cohort_b": "Skupina B",

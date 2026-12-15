@@ -12,7 +12,7 @@ CT = CategoryView(combined=("ct", "ct_cta", "ct_cta_perfusion"))
 
 def _kpi(time_period=None):
     return SimpleNamespace(
-        kpi1=SimpleNamespace(median=None, mean=None, case_count=list(COUNTS), d1=None, cohort_size=50, normalized_cohort_size=[40], percents=None),
+        kpi1=SimpleNamespace(median=None, mean=None, case_count=list(COUNTS), cohort_size=50, normalized_cohort_size=[40], percents=None),
         grouped_by=None,
         time_period=time_period,
         data_origin=None,

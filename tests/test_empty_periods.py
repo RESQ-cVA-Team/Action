@@ -8,7 +8,7 @@ QUARTERS = [("2026-04-01", "2026-06-30"), ("2026-07-01", "2026-09-30")]
 
 def _period(start: str, end: str, case_count, median=None, mean=None):
     return SimpleNamespace(
-        kpi1=SimpleNamespace(median=median, mean=mean, case_count=case_count, d1=None, cohort_size=None, percents=None),
+        kpi1=SimpleNamespace(median=median, mean=mean, case_count=case_count, cohort_size=None, percents=None),
         grouped_by=None,
         time_period=SimpleNamespace(start_date=start, end_date=end),
         data_origin=None,
@@ -94,7 +94,7 @@ class EmptyCohortShareTests(unittest.TestCase):
 
     def test_category_share_of_an_empty_group_is_a_gap(self) -> None:
         kpi = SimpleNamespace(
-            kpi1=SimpleNamespace(median=None, mean=None, case_count=[0, 0], d1=None, cohort_size=0, percents=[0.0, 0.0]),
+            kpi1=SimpleNamespace(median=None, mean=None, case_count=[0, 0], cohort_size=0, percents=[0.0, 0.0]),
             grouped_by=SimpleNamespace(group_item_name="FEMALE"),
             time_period=None,
             data_origin=None,

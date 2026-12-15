@@ -21,9 +21,9 @@ from src.domain.langchain.schema import (
     GroupByStrokeType,
     GroupByTime,
 )
-from src.executors.chart_text import chart_text, range_text, unit_text
+from src.executors.chart_text import chart_text, unit_text, value_range_text
 from src.executors.mapping.series_mapper import UNGROUPED_X, _grouped_time_period_label
-from src.executors.planning.metric_request_factory import numeric_request_bounds
+from src.executors.planning.metric_request_factory import numeric_request_bounds, user_value_range
 from src.executors.planning.query_compiler import Dimension
 from src.executors.planning.ssot_metric_defaults import (
     build_distribution_bin_ranges,
@@ -35,6 +35,7 @@ from src.shared.ssot_loader import (
     get_field_name,
     get_metric_metadata,
     get_metric_name,
+    get_metric_unit,
     get_operator_symbol,
     get_sex_label,
     get_stroke_label,
@@ -246,22 +247,6 @@ def format_filter_text(filter_node: Optional[Any], language: str) -> str:
     return render(filter_node).strip()
 
 
-def _metric_unit(metric_code: str) -> Optional[str]:
-    metadata = _METRIC_METADATA.get((metric_code or "").upper()) or {}
-    unit_any = metadata.get("unit")
-    if isinstance(unit_any, str) and unit_any.strip():
-        return unit_any.strip()
-
-    numeric_any = metadata.get("numeric")
-    if isinstance(numeric_any, dict):
-        numeric_dict = cast(dict[str, Any], numeric_any)
-        nested_unit = numeric_dict.get("unit")
-        if isinstance(nested_unit, str) and nested_unit.strip():
-            return nested_unit.strip()
-
-    return None
-
-
 def _title_case_token(value: str) -> str:
     token = (value or "").strip()
     if not token:
@@ -302,7 +287,7 @@ def _metric_value_axis_label(plan_chart: S.ChartSpec, language: str) -> str:
 
     metric_code = metric_codes[0]
     display = get_metric_name(metric_code, language)
-    unit = _metric_unit(metric_code)
+    unit = get_metric_unit(metric_code)
     return f"{display} ({unit_text(unit, language)})" if unit else display
 
 
@@ -404,9 +389,17 @@ def _fetched_value_range(plan_chart: S.ChartSpec, language: str) -> Optional[str
         lower, upper = numeric_request_bounds(plan_chart, metric_codes[0])
     except Exception:
         return None
-    unit = _metric_unit(metric_codes[0])
-    text = range_text(f"{lower:g}", f"{upper:g}", language)
-    return f"{text} {unit_text(unit, language)}" if unit else text
+    return value_range_text(lower, upper, get_metric_unit(metric_codes[0]), language)
+
+
+def _asked_value_range(plan_chart: S.ChartSpec, language: str) -> Optional[str]:
+    """The value range the user asked for, which the statistics are computed over."""
+    lower, upper = user_value_range(plan_chart)
+    if lower is None and upper is None:
+        return None
+    units = {get_metric_unit(code) for code in _metric_codes(plan_chart)}
+    unit = units.pop() if len(units) == 1 else None
+    return chart_text("values", language, range=value_range_text(lower, upper, unit, language))
 
 
 def _derive_title(
@@ -527,16 +520,15 @@ def build_chart_dto(
             language=language,
         )
 
-    value_range: Optional[str] = None
-    if _uses_distribution_axes(chart_type_upper, dimensions, series_to_render):
-        value_range = _fetched_value_range(plan_chart, language)
+    is_distribution = _uses_distribution_axes(chart_type_upper, dimensions, series_to_render)
+    value_range = _fetched_value_range(plan_chart, language) if is_distribution else _asked_value_range(plan_chart, language)
     title_text = _derive_title(
         plan_chart,
         dimensions,
         language,
         sampled_period_override=sampled_period_override,
         value_range=value_range,
-        is_distribution=value_range is not None,
+        is_distribution=is_distribution and value_range is not None,
     )
 
     metadata = ChartMetadata(
