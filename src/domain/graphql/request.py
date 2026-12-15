@@ -181,6 +181,10 @@ class TimePeriod(BaseModel):
         return self
 
 
+# The custom group a scope of several is sent as; the API names it in its errors.
+SCOPE_GROUP_NAME = "scope"
+
+
 class DataOrigin(BaseModel):
     """One scope: the providers and provider groups whose cases count together."""
 
@@ -283,7 +287,7 @@ class GraphQLQueryGenerator:
         provider_ids = ", ".join(str(id) for id in data_origin.provider_id or [])
         if len(data_origin.provider_group_id or []) + len(data_origin.provider_id or []) == 1:
             return f"dataOrigin: {{providerGroupId: [{group_ids}]}}" if group_ids else f"dataOrigin: {{providerId: [{provider_ids}]}}"
-        parts = ['name: "scope"']
+        parts = [f'name: "{SCOPE_GROUP_NAME}"']
         if provider_ids:
             parts.append(f"providerIds: [{provider_ids}]")
         if group_ids:

@@ -128,7 +128,8 @@ class GetMetrics(BaseModel):
 
 
 class Data(BaseModel):
-    get_metrics: GetMetrics = Field(..., alias="getMetrics")
+    # Null when the API refuses the request; its errors say why.
+    get_metrics: Optional[GetMetrics] = Field(..., alias="getMetrics")
 
     model_config = ConfigDict(populate_by_name=True)
 

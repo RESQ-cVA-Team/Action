@@ -786,6 +786,14 @@ def _sanitize_chart_semantics_for_execution(plan_chart: Any, trace_id: str) -> i
 def _to_execution_error(failure_reasons: List[str], trace_id: Optional[str] = None) -> VisualizationExecutionError:
     reason_set = set(failure_reasons)
     service_unavailable_count = sum(1 for reason in failure_reasons if reason == "service_unavailable")
+    if "not_shared" in reason_set:
+        return VisualizationExecutionError(
+            user_message="None of the hospitals asked for share their data, so there is nothing to show. Ask for your own hospital or a named one instead.",
+            reason="not_shared",
+            code="EXEC_NOT_SHARED",
+            trace_id=trace_id,
+            notice=Notice(key="action.errors.no_hospital_shares_data"),
+        )
     if "no_data" in reason_set:
         return VisualizationExecutionError(
             user_message="The analytics service returned no data for this visualization request. Try a wider date range or different filters.",

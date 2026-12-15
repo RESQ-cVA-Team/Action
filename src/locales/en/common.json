@@ -36,6 +36,7 @@
       "hospital_timeout": "The data service didn't answer in time when I looked up hospitals. Please try again.",
       "hospital_service_unavailable": "I couldn't reach the data service to look up hospitals. Please try again in a moment.",
       "hospital_generic": "The data service returned an error when I looked up hospitals ({cause}). Please try again later.",
+      "no_hospital_shares_data": "None of the hospitals asked for share their data, so there is nothing to show. Ask for your own hospital or a named one instead.",
       "hospital_action_generic": "Error listing hospitals."
     },
     "hospitals": {
@@ -95,6 +96,7 @@
       "request_rejected": "The data service rejected the request for {label}, so it is missing.",
       "parts_left_out": "Some of the data for {label} could not be used: {omitted} of {total} parts are missing.",
       "service_errors": "The data service reported errors for {label}, so part of it may be missing.",
+      "hospitals_not_sharing": "Hospitals that don't share their data ({left_out} of {total}) are left out.",
       "no_usable_data": "No usable data came back for {label}.",
       "unanswered": "{metric}, {scope}: {unanswered} of {total} cases have no recorded answer and are not counted.",
       "options_overlap": "{metric}: a case can have several options, so they are not counted together and their shares don't add up to 100 %."
