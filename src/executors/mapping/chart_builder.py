@@ -21,6 +21,7 @@ from src.domain.langchain.schema import (
     GroupByStrokeType,
     GroupByTime,
 )
+from src.executors.chart_text import chart_text, range_text, unit_text
 from src.executors.mapping.series_mapper import UNGROUPED_X, _grouped_time_period_label
 from src.executors.planning.metric_request_factory import numeric_request_bounds
 from src.executors.planning.query_compiler import Dimension
@@ -30,11 +31,13 @@ from src.executors.planning.ssot_metric_defaults import (
     is_enum_metric,
 )
 from src.shared.ssot_loader import (
-    get_canonical_display_name,
     get_enum_option_label,
-    get_metric_display_name,
+    get_field_name,
     get_metric_metadata,
+    get_metric_name,
     get_operator_symbol,
+    get_sex_label,
+    get_stroke_label,
 )
 
 logger = logging.getLogger(__name__)
@@ -132,22 +135,24 @@ def trim_numeric_chart_zero_tails(
     )
 
 
-def _dimension_label(dimension: Dimension) -> Optional[str]:
-    if isinstance(dimension.spec, GroupByTime):
-        grain = getattr(dimension.spec, "grain", None)
-        return str(grain or "time").lower()
+def _dimension_field(dimension: Dimension) -> Optional[str]:
+    """The SSOT field a non-time dimension splits by."""
     if isinstance(dimension.spec, GroupBySex):
-        return get_canonical_display_name("SEX_TYPE")
+        return "SEX_TYPE"
     if isinstance(dimension.spec, GroupByStrokeType):
-        return get_canonical_display_name("STROKE_TYPE")
+        return "STROKE_TYPE"
     if isinstance(dimension.spec, GroupByNIHSS):
-        return get_canonical_display_name("ADMISSION_NIHSS")
+        return "ADMISSION_NIHSS"
     if isinstance(dimension.spec, GroupByAge):
-        return get_canonical_display_name("AGE")
+        return "AGE"
     if isinstance(dimension.spec, GroupByCanonicalField):
-        field = getattr(dimension.spec, "field", "")
-        return get_canonical_display_name(str(field))
+        field = str(getattr(dimension.spec, "field", "") or "").strip().upper()
+        return field or None
     return None
+
+
+def _time_grain(dimension: Dimension) -> str:
+    return str(getattr(dimension.spec, "grain", "") or "").strip().upper()
 
 
 def _normalize_title_token(value: str) -> str:
@@ -204,44 +209,41 @@ def _format_operator(value: str) -> str:
     return get_operator_symbol(value)
 
 
-def format_filter_text(filter_node: Optional[Any]) -> str:
+def format_filter_text(filter_node: Optional[Any], language: str) -> str:
+    """The patients a filter keeps, in the user's language; empty without a filter."""
     if filter_node is None:
-        return "all patients"
+        return ""
+
+    def compared(field: str, node: Any) -> str:
+        operator = get_operator_symbol(str(getattr(node, "operator", "")))
+        value = getattr(node, "value", "")
+        shown = f"{value:g}" if isinstance(value, (int, float)) else str(value)
+        return f"{chart_text(f'filter_field.{field}', language)} {operator} {shown}"
 
     def render(node: Any) -> str:
         if isinstance(node, S.AndFilter):
-            children = getattr(node, "and_", []) or []
-            parts = [render(child) for child in children]
-            parts = [part for part in parts if part]
-            return " and ".join(parts)
+            parts = [part for part in (render(child) for child in getattr(node, "and_", []) or []) if part]
+            return chart_text("and", language).join(parts)
         if isinstance(node, S.OrFilter):
-            children = getattr(node, "or_", []) or []
-            parts = [render(child) for child in children]
-            parts = [part for part in parts if part]
-            return " or ".join(parts)
+            parts = [part for part in (render(child) for child in getattr(node, "or_", []) or []) if part]
+            return chart_text("or", language).join(parts)
         if isinstance(node, S.NotFilter):
             inner = render(getattr(node, "not_", None))
-            return f"not ({inner})" if inner else ""
+            return chart_text("not", language, inner=inner) if inner else ""
         if isinstance(node, S.AgeFilter):
-            operator = get_operator_symbol(str(getattr(node, "operator", "")))
-            value = getattr(node, "value", "")
-            return f"age {operator} {value:g}" if isinstance(value, (int, float)) else f"age {operator} {value}"
+            return compared("age", node)
         if isinstance(node, S.NIHSSFilter):
-            operator = get_operator_symbol(str(getattr(node, "operator", "")))
-            value = getattr(node, "value", "")
-            return f"nihss {operator} {value:g}" if isinstance(value, (int, float)) else f"nihss {operator} {value}"
+            return compared("nihss", node)
         if isinstance(node, S.SexFilter):
-            return f"sex = {_normalize_title_token(str(getattr(node, 'value', '')))}"
+            return f"{chart_text('filter_field.sex', language)} = {get_sex_label(str(getattr(node, 'value', '')), language)}"
         if isinstance(node, S.StrokeFilter):
-            return f"stroke type = {_normalize_title_token(str(getattr(node, 'value', '')))}"
+            return f"{chart_text('filter_field.stroke_type', language)} = {get_stroke_label(str(getattr(node, 'value', '')), language)}"
         if isinstance(node, S.BooleanFilter):
-            boolean_type = str(getattr(node, "boolean_type", ""))
-            field_label = _normalize_title_token(get_canonical_display_name(boolean_type))
-            return f"{field_label} = {'yes' if bool(getattr(node, 'value', False)) else 'no'}"
+            field_label = _normalize_title_token(get_field_name(str(getattr(node, "boolean_type", "")), language))
+            return f"{field_label} = {chart_text('yes' if bool(getattr(node, 'value', False)) else 'no', language)}"
         return ""
 
-    rendered = render(filter_node).strip()
-    return rendered or "all patients"
+    return render(filter_node).strip()
 
 
 def _metric_unit(metric_code: str) -> Optional[str]:
@@ -269,30 +271,15 @@ def _title_case_token(value: str) -> str:
     return token[:1].upper() + token[1:].lower()
 
 
-def _axis_label_for_dimension(dimension: Dimension) -> str:
+_GRAINS = ("DAY", "WEEK", "BIWEEK", "MONTH", "QUARTER", "YEAR")
+
+
+def _axis_label_for_dimension(dimension: Dimension, language: str) -> str:
     if isinstance(dimension.spec, GroupByTime):
-        grain = str(getattr(dimension.spec, "grain", "TIME") or "TIME").strip().upper()
-        label_map = {
-            "DAY": "Day",
-            "WEEK": "Week",
-            "BIWEEK": "Biweek",
-            "MONTH": "Month",
-            "QUARTER": "Quarter",
-            "YEAR": "Year",
-        }
-        return label_map.get(grain, _title_case_token(grain))
-    if isinstance(dimension.spec, GroupBySex):
-        return get_canonical_display_name("SEX_TYPE")
-    if isinstance(dimension.spec, GroupByStrokeType):
-        return get_canonical_display_name("STROKE_TYPE")
-    if isinstance(dimension.spec, GroupByNIHSS):
-        return get_canonical_display_name("ADMISSION_NIHSS")
-    if isinstance(dimension.spec, GroupByAge):
-        return get_canonical_display_name("AGE")
-    if isinstance(dimension.spec, GroupByCanonicalField):
-        field = str(getattr(dimension.spec, "field", "") or "").strip().upper()
-        return get_canonical_display_name(field) if field else "Category"
-    return "Category"
+        grain = _time_grain(dimension)
+        return chart_text(f"grain.{grain}", language) if grain in _GRAINS else _title_case_token(grain or "TIME")
+    field = _dimension_field(dimension)
+    return get_field_name(field, language) if field else chart_text("category", language)
 
 
 def _axis_type_for_dimension(dimension: Dimension) -> ChartAxis.AxisType:
@@ -308,15 +295,15 @@ def _primary_dimension_for_axes(dimensions: List[Dimension]) -> Optional[Dimensi
     return dimensions[0] if dimensions else None
 
 
-def _metric_value_axis_label(plan_chart: S.ChartSpec) -> str:
+def _metric_value_axis_label(plan_chart: S.ChartSpec, language: str) -> str:
     metric_codes = _metric_codes(plan_chart)
     if len(metric_codes) != 1:
-        return "Metric Value"
+        return chart_text("metric_value", language)
 
     metric_code = metric_codes[0]
-    display = get_metric_display_name(metric_code)
+    display = get_metric_name(metric_code, language)
     unit = _metric_unit(metric_code)
-    return f"{display} ({unit})" if unit else display
+    return f"{display} ({unit_text(unit, language)})" if unit else display
 
 
 def _is_percent_measure(plan_chart: S.ChartSpec) -> bool:
@@ -336,11 +323,11 @@ def _is_count_measure(plan_chart: S.ChartSpec) -> bool:
 
 def _plotted_statistic(plan_chart: S.ChartSpec) -> str:
     """The statistic a grouped numeric chart plots: the mean for measure MEAN, else the median."""
-    return "Mean" if _plotted_measure(plan_chart) == "MEAN" else "Median"
+    return "MEAN" if _plotted_measure(plan_chart) == "MEAN" else "MEDIAN"
 
 
-def _cases_axis_label(plan_chart: S.ChartSpec) -> str:
-    return "Share of cases (%)" if _is_percent_measure(plan_chart) else "Cases"
+def _cases_axis_label(plan_chart: S.ChartSpec, language: str) -> str:
+    return chart_text("share_of_cases" if _is_percent_measure(plan_chart) else "cases", language)
 
 
 def _uses_distribution_axes(
@@ -369,43 +356,44 @@ def _derive_axes_from_dimensions(
     dimensions: List[Dimension],
     chart_type_upper: str,
     series: List[ChartSeries],
+    language: str,
 ) -> tuple[Optional[ChartAxis], Optional[ChartAxis]]:
     if chart_type_upper in {ChartType.PIE.value, ChartType.RADAR.value}:
         return None, None
 
     if _uses_distribution_axes(chart_type_upper, dimensions, series):
         x_axis = ChartAxis(
-            label=_metric_value_axis_label(plan_chart),
+            label=_metric_value_axis_label(plan_chart, language),
             type=ChartAxis.AxisType.LINEAR,
         )
-        y_axis = ChartAxis(label=_cases_axis_label(plan_chart), type=ChartAxis.AxisType.LINEAR)
+        y_axis = ChartAxis(label=_cases_axis_label(plan_chart, language), type=ChartAxis.AxisType.LINEAR)
         return x_axis, y_axis
 
     primary = _primary_dimension_for_axes(dimensions)
     if primary is not None:
         x_axis = ChartAxis(
-            label=_axis_label_for_dimension(primary),
+            label=_axis_label_for_dimension(primary, language),
             type=_axis_type_for_dimension(primary),
         )
     else:
-        x_axis = ChartAxis(label="Category", type=ChartAxis.AxisType.CATEGORY)
+        x_axis = ChartAxis(label=chart_text("category", language), type=ChartAxis.AxisType.CATEGORY)
 
     if chart_type_upper == ChartType.BOX.value:
-        y_axis_label = _metric_value_axis_label(plan_chart)
+        y_axis_label = _metric_value_axis_label(plan_chart, language)
     elif chart_type_upper == ChartType.HISTOGRAM.value:
-        y_axis_label = _cases_axis_label(plan_chart)
+        y_axis_label = _cases_axis_label(plan_chart, language)
     elif _is_percent_measure(plan_chart):
-        y_axis_label = "Share of cases (%)"
+        y_axis_label = chart_text("share_of_cases", language)
     elif _is_count_measure(plan_chart) or any(is_enum_metric(code) for code in _metric_codes(plan_chart)):
-        y_axis_label = "Cases"
+        y_axis_label = chart_text("cases", language)
     else:
-        y_axis_label = f"{_plotted_statistic(plan_chart)} {_metric_value_axis_label(plan_chart)}"
+        y_axis_label = chart_text(f"statistic.{_plotted_statistic(plan_chart)}", language, value=_metric_value_axis_label(plan_chart, language))
 
     y_axis = ChartAxis(label=y_axis_label, type=ChartAxis.AxisType.LINEAR)
     return x_axis, y_axis
 
 
-def _fetched_value_range(plan_chart: S.ChartSpec) -> Optional[str]:
+def _fetched_value_range(plan_chart: S.ChartSpec, language: str) -> Optional[str]:
     """The range the metric calculator was asked for, not the bins left after
     tail trimming: a chart whose first bin starts at 30 was still fetched
     over 0 to 520, and that is the fact the title should carry."""
@@ -417,13 +405,14 @@ def _fetched_value_range(plan_chart: S.ChartSpec) -> Optional[str]:
     except Exception:
         return None
     unit = _metric_unit(metric_codes[0])
-    text = f"{lower:g} to {upper:g}"
-    return f"{text} {unit}" if unit else text
+    text = range_text(f"{lower:g}", f"{upper:g}", language)
+    return f"{text} {unit_text(unit, language)}" if unit else text
 
 
 def _derive_title(
     plan_chart: S.ChartSpec,
     dimensions: List[Dimension],
+    language: str,
     sampled_period_override: Optional[str] = None,
     value_range: Optional[str] = None,
     is_distribution: bool = False,
@@ -438,32 +427,33 @@ def _derive_title(
     names: List[str] = []
     for metric in plan_chart.metrics:
         code = (metric.metric or "").strip().upper()
-        name = _normalize_title_token(get_metric_display_name(code))
+        name = _normalize_title_token(get_metric_name(code, language))
         if name and metric.categories:
-            name += " (" + ", ".join(get_enum_option_label(code, key) or key for key in metric.categories) + ")"
+            name += " (" + ", ".join(get_enum_option_label(code, key, language) or key for key in metric.categories) + ")"
         if name and name not in names:
             names.append(name)
-    subject = " and ".join(names) if names else _normalize_title_token(get_metric_display_name(plan_chart.chart_type or "CHART"))
+    subject = chart_text("and", language).join(names) if names else _normalize_title_token(plan_chart.chart_type or "CHART")
 
     time_dim: Optional[Dimension] = next((d for d in dimensions if isinstance(d.spec, GroupByTime)), None)
     split_labels: List[str] = []
     for dimension in dimensions:
         if dimension is time_dim:
             continue
-        label = _dimension_label(dimension)
-        token = _normalize_title_token(label) if label else ""
+        field = _dimension_field(dimension)
+        token = _normalize_title_token(get_field_name(field, language)) if field else ""
         if token and token not in split_labels:
             split_labels.append(token)
 
     explicit_periods = list(getattr(time_dim.spec, "periods", None) or []) if time_dim is not None else []
     if is_distribution and not dimensions:
-        subject += " distribution"
+        subject = chart_text("distribution", language, subject=subject)
     if explicit_periods:
-        subject += " for " + ", ".join(_grouped_time_period_label(p.start_date, p.end_date) for p in explicit_periods)
+        subject = chart_text("for_periods", language, subject=subject, periods=", ".join(_grouped_time_period_label(p.start_date, p.end_date) for p in explicit_periods))
     elif time_dim is not None:
-        subject += f" per {_normalize_title_token(_dimension_label(time_dim) or 'period')}"
+        grain = _time_grain(time_dim)
+        subject += " " + chart_text(f"per_grain.{grain if grain in _GRAINS else 'PERIOD'}", language)
     if split_labels:
-        subject += " by " + " and ".join(split_labels)
+        subject = chart_text("by_splits", language, subject=subject, splits=chart_text("and", language).join(split_labels))
 
     parts: List[str] = [subject[:1].upper() + subject[1:]]
     if value_range:
@@ -473,9 +463,9 @@ def _derive_title(
     # span would only suggest a continuous range that was never requested.
     if sampled_period_override and not explicit_periods:
         parts.append(sampled_period_override)
-    filters_part = format_filter_text(cast(Any, getattr(plan_chart, "filters", None)))
-    if filters_part and filters_part != "all patients":
-        parts.append(f"filtered by {filters_part}")
+    filters_part = format_filter_text(cast(Any, getattr(plan_chart, "filters", None)), language)
+    if filters_part:
+        parts.append(chart_text("filtered_by", language, filters=filters_part))
     return ", ".join(parts)
 
 
@@ -510,6 +500,8 @@ def build_chart_dto(
     histogram_original_bin_width: Optional[float] = None,
     apply_numeric_tail_trim: bool = True,
     box_quartiles: Optional[tuple[List[ChartSeries], List[ChartSeries]]] = None,
+    *,
+    language: str,
 ) -> ChartDTO:
     chart_type_upper = (plan_chart.chart_type or "").upper()
 
@@ -532,14 +524,16 @@ def build_chart_dto(
             dimensions=dimensions,
             chart_type_upper=chart_type_upper,
             series=series_to_render,
+            language=language,
         )
 
     value_range: Optional[str] = None
     if _uses_distribution_axes(chart_type_upper, dimensions, series_to_render):
-        value_range = _fetched_value_range(plan_chart)
+        value_range = _fetched_value_range(plan_chart, language)
     title_text = _derive_title(
         plan_chart,
         dimensions,
+        language,
         sampled_period_override=sampled_period_override,
         value_range=value_range,
         is_distribution=value_range is not None,

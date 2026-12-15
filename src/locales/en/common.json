@@ -100,6 +100,74 @@
       "no_usable_data": "No usable data came back for {label}.",
       "unanswered": "{metric}, {scope}: {unanswered} of {total} cases have no recorded answer and are not counted.",
       "options_overlap": "{metric}: a case can have several options, so they are not counted together and their shares don't add up to 100 %."
+    },
+    "chart": {
+      "grain": {
+        "DAY": "Day",
+        "WEEK": "Week",
+        "BIWEEK": "Biweek",
+        "MONTH": "Month",
+        "QUARTER": "Quarter",
+        "YEAR": "Year"
+      },
+      "per_grain": {
+        "DAY": "per day",
+        "WEEK": "per week",
+        "BIWEEK": "per biweek",
+        "MONTH": "per month",
+        "QUARTER": "per quarter",
+        "YEAR": "per year",
+        "PERIOD": "per period"
+      },
+      "category": "Category",
+      "cases": "Cases",
+      "share_of_cases": "Share of cases (%)",
+      "metric_value": "Metric Value",
+      "statistic": {
+        "MEDIAN": "Median {value}",
+        "MEAN": "Mean {value}"
+      },
+      "unit": {
+        "minutes": "minutes",
+        "years": "years",
+        "days": "days",
+        "score": "score",
+        "count": "count"
+      },
+      "range": "{start} to {end}",
+      "from_date": "from {start}",
+      "until_date": "up to {end}",
+      "other": "other",
+      "cohort_a": "Cohort A",
+      "cohort_b": "Cohort B",
+      "mann_whitney": {
+        "title": "Mann-Whitney U test: {metric}",
+        "skipped": "Mann-Whitney U test: skipped",
+        "error": "Mann-Whitney U test: error"
+      },
+      "distribution": "{subject} distribution",
+      "for_periods": "{subject} for {periods}",
+      "by_splits": "{subject} by {splits}",
+      "filtered_by": "filtered by {filters}",
+      "and": " and ",
+      "or": " or ",
+      "not": "not ({inner})",
+      "yes": "yes",
+      "no": "no",
+      "label_yes": "Yes",
+      "label_no": "No",
+      "filter_field": {
+        "age": "age",
+        "nihss": "nihss",
+        "sex": "sex",
+        "stroke_type": "stroke type"
+      },
+      "scope": {
+        "unnamed": "the requested scope",
+        "mine": "My Hospital",
+        "country_average": "National Mean",
+        "country": "Country"
+      }
     }
   }
 }

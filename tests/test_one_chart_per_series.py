@@ -32,7 +32,7 @@ def _execute(chart: ChartSpec, responses: List[Dict[str, Any]]) -> Visualization
         patch.object(plan_executor, "resolve_plan_metric_origins", side_effect=lambda plan, **_: plan),
         patch.object(plan_executor.client, "query", side_effect=replies),
     ):
-        return asyncio.run(plan_executor.execute_plan_async(AnalysisPlan(charts=[chart]), user_sub="user", trace_id="trace"))
+        return asyncio.run(plan_executor.execute_plan_async(AnalysisPlan(charts=[chart]), user_sub="user", trace_id="trace", language="en"))
 
 
 class OneChartPerSeriesTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class OneChartPerSeriesTests(unittest.TestCase):
         self.assertEqual(len(result.charts), 2)
         pies = [chart for chart in result.charts if isinstance(chart, PieChart)]
         self.assertEqual(sorted(sum(s.value for s in pie.data) for pie in pies), sorted(float(sum(c)) for c in counts))
-        self.assertEqual(sorted(pie.metadata.title.rsplit(" — ", 1)[-1] for pie in pies), ["Hospital B", "My hospital"])
+        self.assertEqual(sorted(pie.metadata.title.rsplit(" — ", 1)[-1] for pie in pies), ["Hospital B", "My Hospital"])
 
     def test_a_pie_of_one_hospital_is_titled_with_it(self) -> None:
         labels = get_enum_labels("STROKE_TYPE") or []

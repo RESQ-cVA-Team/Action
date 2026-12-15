@@ -27,7 +27,8 @@ from src.actions.helpers.visualization import (
     pretty_print_graphql_query,
     plan_payload,
 )
-from src.actions.i18n import resolve_language_from_tracker, translate
+from src.actions.i18n import resolve_language_from_tracker
+from src.shared.i18n import translate
 from src.executors import execute_plan_async
 from src.planners.langchain.chart_describer import describe_charts
 from src.util import env as env_util
@@ -163,6 +164,7 @@ class ActionGuidedGenerateVisualization(Action):  # pyright: ignore
                     summary_cb=on_summary,
                     trace_id=trace_id,
                     query_cb=on_graphql_query,
+                    language=language,
                 )
                 visualization_payload = visualization.model_dump(mode="json")
                 dispatcher.utter_message(json_message=visualization_payload)

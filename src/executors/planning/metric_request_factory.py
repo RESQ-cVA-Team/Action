@@ -7,6 +7,7 @@ from src.domain.dto.charts.types import ChartAxis
 from src.domain.graphql.request import DataOrigin, MetricRequest
 from src.domain.graphql.ssot_enums import MetricType
 from src.domain.langchain import schema as S
+from src.executors.chart_text import chart_text
 from src.executors.planning.ssot_metric_defaults import (
     get_distribution_defaults,
     get_histogram_axes,
@@ -19,35 +20,27 @@ from src.executors.planning.ssot_metric_defaults import (
 )
 
 
-def _metric_scope_label(metric: S.MetricSpec) -> Optional[str]:
-    scope = cast(Optional[S.OriginScopeSpec], getattr(metric, "origin_scope", None))
+def origin_scope_label(scope: Optional[S.OriginScopeSpec], language: str) -> Optional[str]:
+    """A scope's name in the user's language: our own for the scopes we name,
+    the hospital or group name, else the plan's label."""
     if scope is None:
         return None
-
-    if isinstance(scope.label, str) and scope.label.strip():
-        return scope.label.strip()
-
     scope_type = (scope.scope_type or "").strip().lower()
+    value = scope.value.strip() if isinstance(scope.value, str) and scope.value.strip() else None
+    country_code = scope.country_code.strip().upper() if isinstance(scope.country_code, str) and scope.country_code.strip() else None
     if scope_type == "mine":
-        return "My Hospital"
+        return chart_text("scope.mine", language)
     if scope_type == "country_average":
-        if isinstance(scope.value, str) and scope.value.strip():
-            return f"National Mean ({scope.value.strip()})"
-        if isinstance(scope.country_code, str) and scope.country_code.strip():
-            return f"National Mean ({scope.country_code.strip().upper()})"
-        return "National Mean"
+        country = value or country_code
+        name = chart_text("scope.country_average", language)
+        return f"{name} ({country})" if country else name
     if scope_type == "country_code":
-        if isinstance(scope.country_code, str) and scope.country_code.strip():
-            return f"Country ({scope.country_code.strip().upper()})"
-        if isinstance(scope.value, str) and scope.value.strip():
-            return f"Country ({scope.value.strip().upper()})"
-        return "Country"
-    if scope_type == "provider_name" and isinstance(scope.value, str) and scope.value.strip():
-        return scope.value.strip()
-    if scope_type == "provider_group_name" and isinstance(scope.value, str) and scope.value.strip():
-        return scope.value.strip()
-
-    return None
+        country = country_code or (value.upper() if value else None)
+        name = chart_text("scope.country", language)
+        return f"{name} ({country})" if country else name
+    if scope_type in ("provider_name", "provider_group_name") and value:
+        return value
+    return scope.label.strip() if isinstance(scope.label, str) and scope.label.strip() else None
 
 
 def numeric_request_bounds(plan_chart: S.ChartSpec, metric_code: str) -> tuple[int, int]:
@@ -127,6 +120,7 @@ def _resolve_numeric_request_options(
 
 def build_metric_requests(
     plan_chart: S.ChartSpec,
+    language: str,
 ) -> tuple[List[MetricRequest], Optional[tuple[ChartAxis, ChartAxis]], List[Optional[DataOrigin]], List[Optional[str]]]:
     metric_requests: List[MetricRequest] = []
     metric_data_origins: List[Optional[DataOrigin]] = []
@@ -138,7 +132,7 @@ def build_metric_requests(
         metric_data_origin: Optional[DataOrigin] = None
         if metric.data_origin is not None:
             metric_data_origin = DataOrigin.model_validate(metric.data_origin.model_dump(by_alias=True, exclude_none=True))
-        metric_scope_label = _metric_scope_label(metric)
+        metric_scope_label = origin_scope_label(cast(Optional[S.OriginScopeSpec], getattr(metric, "origin_scope", None)), language)
 
         metric_request = MetricRequest(metricType=MetricType(metric.metric)).with_stats()
 
@@ -157,7 +151,7 @@ def build_metric_requests(
             )
 
             if len(plan_chart.metrics) == 1 and chart_type_upper == "HISTOGRAM":
-                derived_axes = get_histogram_axes(metric.metric, resolved_min, resolved_max)
+                derived_axes = get_histogram_axes(metric.metric, resolved_min, resolved_max, language)
 
         metric_requests.append(metric_request)
         metric_data_origins.append(metric_data_origin)

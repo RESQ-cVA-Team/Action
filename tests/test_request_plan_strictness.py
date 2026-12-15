@@ -23,6 +23,7 @@ def test_build_primary_request_specs_requires_explicit_chart_data_origin() -> No
             group_by_field=None,
             data_origin=None,
             include_general_stats=True,
+            language="en",
         )
         assert False, "Expected ValueError for missing chart data origin"
     except ValueError as exc:
@@ -43,6 +44,7 @@ def test_build_primary_request_specs_uses_explicit_chart_data_origin() -> None:
         group_by_field=None,
         data_origin=DataOrigin(providerGroupId=[99]),
         include_general_stats=True,
+        language="en",
     )
 
     assert len(specs) == 1
@@ -67,6 +69,7 @@ def test_build_primary_request_specs_keeps_category_detail_out_of_graphql_reques
         data_origin=DataOrigin(providerGroupId=[99]),
         include_general_stats=True,
         category_views=[CategoryView(include_no=True)],
+        language="en",
     )
 
     assert specs[0].category_views == {"AA_DTN_LE60": CategoryView(include_no=True)}
@@ -88,6 +91,7 @@ def test_build_primary_request_specs_requires_explicit_per_metric_origin() -> No
             group_by_field=None,
             data_origin=None,
             include_general_stats=False,
+            language="en",
         )
         assert False, "Expected ValueError for missing per-metric data origin"
     except ValueError as exc:
@@ -108,6 +112,7 @@ def test_build_primary_request_specs_uses_explicit_per_metric_origin() -> None:
         group_by_field=None,
         data_origin=None,
         include_general_stats=False,
+        language="en",
     )
 
     assert len(specs) == 1
@@ -134,6 +139,7 @@ def test_build_primary_request_specs_keeps_category_detail_per_metric_origin() -
         group_by_field=None,
         include_general_stats=False,
         category_views=[CategoryView(include_no=True), CategoryView()],
+        language="en",
     )
 
     assert [spec.category_views for spec in specs] == [{"AA_DTN_LE60": CategoryView(include_no=True)}, {}]
@@ -156,4 +162,5 @@ def test_build_primary_request_specs_rejects_one_metric_plotted_two_ways_in_one_
             data_origin=DataOrigin(providerGroupId=[99]),
             include_general_stats=True,
             category_views=[CategoryView(combined=("ct",)), CategoryView(combined=("mr_dwi_flair",))],
+            language="en",
         )

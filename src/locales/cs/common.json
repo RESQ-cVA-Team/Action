@@ -100,6 +100,74 @@
       "no_usable_data": "Pro {label} nepřišla žádná použitelná data.",
       "unanswered": "{metric}, {scope}: {unanswered} z {total} případů nemá zaznamenanou odpověď, a proto nejsou započítány.",
       "options_overlap": "{metric}: jeden případ může mít více možností, proto se nesčítají a jejich podíly dohromady nedávají 100 %."
+    },
+    "chart": {
+      "grain": {
+        "DAY": "Den",
+        "WEEK": "Týden",
+        "BIWEEK": "Dva týdny",
+        "MONTH": "Měsíc",
+        "QUARTER": "Čtvrtletí",
+        "YEAR": "Rok"
+      },
+      "per_grain": {
+        "DAY": "po dnech",
+        "WEEK": "po týdnech",
+        "BIWEEK": "po dvou týdnech",
+        "MONTH": "po měsících",
+        "QUARTER": "po čtvrtletích",
+        "YEAR": "po letech",
+        "PERIOD": "po obdobích"
+      },
+      "category": "Kategorie",
+      "cases": "Případy",
+      "share_of_cases": "Podíl případů (%)",
+      "metric_value": "Hodnota metriky",
+      "statistic": {
+        "MEDIAN": "Medián: {value}",
+        "MEAN": "Průměr: {value}"
+      },
+      "unit": {
+        "minutes": "min",
+        "years": "let",
+        "days": "dní",
+        "score": "skóre",
+        "count": "počet"
+      },
+      "range": "{start} až {end}",
+      "from_date": "od {start}",
+      "until_date": "do {end}",
+      "other": "ostatní",
+      "cohort_a": "Skupina A",
+      "cohort_b": "Skupina B",
+      "mann_whitney": {
+        "title": "Mannův-Whitneyův U test: {metric}",
+        "skipped": "Mannův-Whitneyův U test: přeskočen",
+        "error": "Mannův-Whitneyův U test: chyba"
+      },
+      "distribution": "{subject} – rozdělení",
+      "for_periods": "{subject} za {periods}",
+      "by_splits": "{subject}, členění: {splits}",
+      "filtered_by": "filtr: {filters}",
+      "and": " a ",
+      "or": " nebo ",
+      "not": "ne ({inner})",
+      "yes": "ano",
+      "no": "ne",
+      "label_yes": "Ano",
+      "label_no": "Ne",
+      "filter_field": {
+        "age": "věk",
+        "nihss": "NIHSS",
+        "sex": "pohlaví",
+        "stroke_type": "typ mrtvice"
+      },
+      "scope": {
+        "unnamed": "požadovaný rozsah",
+        "mine": "Moje nemocnice",
+        "country_average": "Národní průměr",
+        "country": "Země"
+      }
     }
   }
 }

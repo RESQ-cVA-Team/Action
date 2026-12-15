@@ -33,7 +33,7 @@ def test_the_planner_reads_which_metrics_are_multiple_choice() -> None:
 
 def test_a_chart_or_values_showing_several_overlapping_options_say_why_they_dont_add_up() -> None:
     def notes(plan: dict) -> list:
-        return [notice.params["metric"] for notice in _overlapping_options_notices(AnalysisPlan.model_validate(plan))]
+        return [notice.params["metric"] for notice in _overlapping_options_notices(AnalysisPlan.model_validate(plan), language="en")]
 
     whole = {"metric": "RISK_FACTORS_TYPE"}
     diabetes = {"metric": "RISK_FACTORS_TYPE", "categories": [_DIABETES]}

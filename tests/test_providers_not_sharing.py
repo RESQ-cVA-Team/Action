@@ -46,6 +46,7 @@ def _run(providers: list[int], client: _Client) -> tuple[list[str], list[Notice]
             trace_id="trace-1",
             semaphore=asyncio.Semaphore(1),
             request_warnings=warnings,
+            language="en",
         )
     )
     return failures, warnings

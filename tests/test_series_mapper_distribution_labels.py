@@ -26,6 +26,7 @@ class SeriesMapperDistributionLabelTests(unittest.TestCase):
             include_metric_alias=True,
             group_by_field=None,
             add_time_period_labels=False,
+            language="en",
         )
 
         self.assertEqual(len(series), 1)
@@ -53,6 +54,7 @@ class SeriesMapperDistributionLabelTests(unittest.TestCase):
             include_metric_alias=False,
             group_by_field=None,
             add_time_period_labels=False,
+            language="en",
         )
 
         self.assertEqual([point.label for point in series[0].data], ["0-2", "2-4", "4-6"])
@@ -78,6 +80,7 @@ class SeriesMapperDistributionLabelTests(unittest.TestCase):
             include_metric_alias=False,
             group_by_field=None,
             add_time_period_labels=False,
+            language="en",
         )
 
         self.assertEqual([point.label for point in series[0].data], ["0", "1", "2"])

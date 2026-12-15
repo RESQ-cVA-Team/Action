@@ -9,7 +9,7 @@ from src.executors.mapping.chart_builder import build_chart_dto
 def _chart(chart_type: str, measure: str, points: List[tuple[Any, Optional[float]]], metric: str = "DTN") -> Any:
     plan = AnalysisPlan.model_validate({"charts": [{"chart_type": chart_type, "metrics": [{"metric": metric}], "semantics": {"intent": "COMPARISON", "measure": {"type": measure}}}]})
     series = [ChartSeries(name="My Hospital", data=[ChartPoint(x=x, y=y) for x, y in points])]
-    return build_chart_dto(plan_chart=plan.charts[0], dimensions=[], series=series, derived_axes=None)
+    return build_chart_dto(plan_chart=plan.charts[0], dimensions=[], series=series, derived_axes=None, language="en")
 
 
 class EmptyPointTests(unittest.TestCase):

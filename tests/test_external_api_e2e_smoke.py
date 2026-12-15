@@ -113,6 +113,7 @@ class ExternalApiE2ESmokeTests(unittest.TestCase):
                     plan=plan,
                     user_sub=user_sub,
                     trace_id="external-e2e-executor",
+                    language="en",
                 )
             )
         except VisualizationExecutionError:

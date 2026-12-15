@@ -4,7 +4,7 @@ from typing import Any, Dict, List
 from unittest.mock import patch
 
 from src.actions.error_messages import friendly_hospital_error, visualization_error_payload
-from src.actions.i18n import translate
+from src.shared.i18n import translate
 from src.domain.langchain import schema as S
 from src.executors.analytics_center.client import AnalyticsCenterError, lookup_failure_notice
 from src.executors.orchestration import plan_executor
@@ -96,7 +96,7 @@ class FailedHospitalLookupTests(unittest.TestCase):
             patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=_Client(_TIMEOUT)),
             self.assertRaises(plan_executor.VisualizationExecutionError) as err,
         ):
-            asyncio.run(plan_executor.execute_plan_async(plan=plan, user_sub="user", job_id="job", trace_id="t"))
+            asyncio.run(plan_executor.execute_plan_async(plan=plan, user_sub="user", job_id="job", trace_id="t", language="en"))
 
         payload = visualization_error_payload(err.exception, trace_id="t", language="cs")
         self.assertEqual(payload["message"], translate("action.errors.hospital_timeout", language="cs"))

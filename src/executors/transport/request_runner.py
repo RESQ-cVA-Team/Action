@@ -95,6 +95,8 @@ async def run_graphql_request(
     value_mode: str = "median",
     category_views: Optional[Dict[str, CategoryView]] = None,
     one_point_per_row: bool = False,
+    *,
+    language: str,
 ) -> tuple[List[ChartSeries], Optional[MetricsPayload]]:
     request_label = scope_label or " | ".join([part for part in label_parts if part]) or "(none)"
 
@@ -312,6 +314,7 @@ async def run_graphql_request(
         value_mode=value_mode,
         category_views=category_views,
         one_point_per_row=one_point_per_row,
+        language=language,
     )
 
     skipped_rows = 0

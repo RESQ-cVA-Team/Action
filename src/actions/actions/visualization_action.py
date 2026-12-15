@@ -21,7 +21,8 @@ from src.actions.helpers.visualization import (
     resolve_override_language,
     plan_payload,
 )
-from src.actions.i18n import resolve_language, translate
+from src.actions.i18n import resolve_language
+from src.shared.i18n import translate
 from src.actions.long_action.long_action import LongAction, PreworkResult
 from src.actions.long_action.long_action_context import LongActionContext
 from src.domain.dto.response import Notice
@@ -1148,6 +1149,7 @@ class ActionOneShotGenerateVisualization(LongAction):
                             summary_cb=on_summary,
                             trace_id=trace_id,
                             query_cb=on_graphql_query,
+                            language=language,
                         )
                     )
 

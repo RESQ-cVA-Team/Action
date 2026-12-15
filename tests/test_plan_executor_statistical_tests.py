@@ -100,6 +100,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                         plan=plan,
                         user_sub="user-1",
                         trace_id="trace-1",
+                        language="en",
                     )
                 )
 
@@ -159,6 +160,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                     plan=plan,
                     user_sub="user-1",
                     trace_id="trace-1",
+                    language="en",
                 )
             )
 
@@ -189,6 +191,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                 test=test,
                 user_sub="user-1",
                 trace_id="trace-1",
+                language="en",
             )
 
         self.assertEqual(err.exception.reason, "missing_statistical_cohorts")
@@ -208,7 +211,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
         )
 
         with self.assertRaises(plan_executor.VisualizationExecutionError) as err:
-            plan_executor._execute_mann_whitney_test(test=test, user_sub="user-1", trace_id="trace-1")
+            plan_executor._execute_mann_whitney_test(test=test, user_sub="user-1", trace_id="trace-1", language="en")
 
         self.assertEqual(err.exception.reason, "missing_statistical_cohorts")
 
@@ -228,10 +231,10 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
             patch.object(plan_executor, "_translate_mann_whitney_metrics", return_value=["DTN"]),
             patch.object(plan_executor, "_execute_mann_whitney_query", return_value=[result]) as query,
         ):
-            plan_executor._execute_mann_whitney_test(test=test, user_sub="user-1", trace_id="trace-1")
+            plan_executor._execute_mann_whitney_test(test=test, user_sub="user-1", trace_id="trace-1", language="en")
 
         sent = query.call_args.kwargs
-        self.assertEqual((sent["label_a"], sent["label_b"]), ("My hospital, sex = male", "My hospital, sex = female"))
+        self.assertEqual((sent["label_a"], sent["label_b"]), ("My Hospital, sex = man", "My Hospital, sex = woman"))
         for key, sex in (("cohort_filter_a", "MALE"), ("cohort_filter_b", "FEMALE")):
             self.assertEqual(plan_executor._serialize_case_filter_input(sent[key]), {"leaf": {"enumCaseFilter": {"sexType": {"values": [sex], "contains": True}}}})
         self.assertEqual(sent["time_period_payload_a"], sent["time_period_payload_b"])
@@ -264,6 +267,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                     test=test,
                     user_sub="user-1",
                     trace_id="trace-1",
+                    language="en",
                 )
 
         self.assertEqual(err.exception.reason, "empty_statistical_cohort")
@@ -300,6 +304,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                         plan=plan,
                         user_sub="user-1",
                         trace_id="trace-1",
+                        language="en",
                     )
                 )
 
@@ -327,6 +332,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                         plan=plan,
                         user_sub="user-1",
                         trace_id="trace-1",
+                        language="en",
                     )
                 )
 
@@ -394,6 +400,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                     plan=chart,
                     user_sub="user-1",
                     trace_id="trace-1",
+                    language="en",
                 )
             )
 
@@ -544,6 +551,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                         plan=chart,
                         user_sub="user-1",
                         trace_id="trace-1",
+                        language="en",
                     )
                 )
 
@@ -666,6 +674,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                     plan=plan,
                     user_sub="user-1",
                     trace_id="trace-1",
+                    language="en",
                 )
             )
 
@@ -692,13 +701,13 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
             patch.object(plan_executor, "_translate_mann_whitney_metrics", return_value=["DTN"]),
             patch.object(plan_executor, "_execute_mann_whitney_query", return_value=[result]) as query,
         ):
-            plan_executor._execute_mann_whitney_test(test=test, user_sub="user-1", trace_id="trace-1")
+            plan_executor._execute_mann_whitney_test(test=test, user_sub="user-1", trace_id="trace-1", language="en")
 
         sent = query.call_args.kwargs
         self.assertEqual(sent["time_period_payload_a"], {"startDate": "2025-10-01", "endDate": "2025-12-31"})
         self.assertEqual(sent["time_period_payload_b"], {"startDate": "2026-01-01", "endDate": "2026-03-31"})
         self.assertEqual((sent["label_a"], sent["label_b"]), ("Q4 2025", "Q1 2026"))
-        self.assertEqual(plan_executor._label_from_date_bounds("2025-01-01", "2025-12-31", ""), "2025")
+        self.assertEqual(plan_executor._label_from_date_bounds("2025-01-01", "2025-12-31", "en"), "2025")
 
     def test_validate_statistical_tests_readiness_terminates_for_single_valid_test(self) -> None:
         # Regression test: a single valid two-cohort Mann-Whitney test must not hang.
@@ -766,6 +775,7 @@ class PlanExecutorStatisticalTestTests(unittest.TestCase):
                     test=test,
                     user_sub="user-1",
                     trace_id="trace-1",
+                    language="en",
                 )
 
         self.assertEqual(err.exception.reason, "unauthorized_statistical_cohort")

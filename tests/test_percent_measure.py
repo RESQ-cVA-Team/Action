@@ -21,7 +21,7 @@ def _kpi(**kpi1):
 def _map(payload, value_mode, **kwargs):
     args = {"label_parts": [], "include_metric_alias": False, "group_by_field": None, "add_time_period_labels": False}
     args.update(kwargs)
-    return map_metrics_payload_to_series(metrics_payload=payload, value_mode=value_mode, **args)
+    return map_metrics_payload_to_series(metrics_payload=payload, value_mode=value_mode, **args, language="en")
 
 
 class PercentSeriesMappingTests(unittest.TestCase):
@@ -180,15 +180,15 @@ class PercentAxisAndModeTests(unittest.TestCase):
     def test_aa_axis_follows_the_measure(self) -> None:
         series = [ChartSeries(name="AA", data=[ChartPoint(x="yes", y=80.0)])]
 
-        rate = build_chart_dto(plan_chart=self._chart_for_aa("RATE"), dimensions=[], series=series, derived_axes=None)
-        count = build_chart_dto(plan_chart=self._chart_for_aa("COUNT"), dimensions=[], series=series, derived_axes=None)
+        rate = build_chart_dto(plan_chart=self._chart_for_aa("RATE"), dimensions=[], series=series, derived_axes=None, language="en")
+        count = build_chart_dto(plan_chart=self._chart_for_aa("COUNT"), dimensions=[], series=series, derived_axes=None, language="en")
 
         self.assertEqual(rate.metadata.y_axis.label, "Share of cases (%)")
         self.assertEqual(count.metadata.y_axis.label, "Cases")
 
     def test_enum_counts_are_labelled_as_cases(self) -> None:
         series = [ChartSeries(name="arrival mode", data=[ChartPoint(x="ems", y=30.0)])]
-        counts = build_chart_dto(plan_chart=self._chart("DISTRIBUTION"), dimensions=[], series=series, derived_axes=None)
+        counts = build_chart_dto(plan_chart=self._chart("DISTRIBUTION"), dimensions=[], series=series, derived_axes=None, language="en")
         self.assertEqual(counts.metadata.y_axis.label, "Cases")
 
     def test_numeric_value_axis_names_the_plotted_statistic(self) -> None:
@@ -200,7 +200,7 @@ class PercentAxisAndModeTests(unittest.TestCase):
                 metrics=[MetricSpec(metric="DTN")],
                 semantics=AnalysisSemanticsSpec(intent="TREND", measure=MeasureSemanticsSpec(type=measure)),
             )
-            labels[measure] = build_chart_dto(plan_chart=chart, dimensions=[], series=series, derived_axes=None).metadata.y_axis.label
+            labels[measure] = build_chart_dto(plan_chart=chart, dimensions=[], series=series, derived_axes=None, language="en").metadata.y_axis.label
         self.assertTrue(labels["MEDIAN"].startswith("Median "), labels)
         self.assertTrue(labels["MEAN"].startswith("Mean "), labels)
 
@@ -211,13 +211,13 @@ class PercentAxisAndModeTests(unittest.TestCase):
             metrics=[MetricSpec(metric="DTN")],
             semantics=AnalysisSemanticsSpec(intent="DISTRIBUTION", measure=MeasureSemanticsSpec(type="COUNT")),
         )
-        label = build_chart_dto(plan_chart=chart, dimensions=[], series=series, derived_axes=None).metadata.y_axis.label
+        label = build_chart_dto(plan_chart=chart, dimensions=[], series=series, derived_axes=None, language="en").metadata.y_axis.label
         self.assertEqual(label, "Cases")
 
     def test_percent_chart_labels_its_y_axis_as_a_share(self) -> None:
         series = [ChartSeries(name="arrival mode", data=[ChartPoint(x="ems", y=30.0), ChartPoint(x="private", y=70.0)])]
-        percent = build_chart_dto(plan_chart=self._chart("RATE"), dimensions=[], series=series, derived_axes=None)
-        counts = build_chart_dto(plan_chart=self._chart("DISTRIBUTION"), dimensions=[], series=series, derived_axes=None)
+        percent = build_chart_dto(plan_chart=self._chart("RATE"), dimensions=[], series=series, derived_axes=None, language="en")
+        counts = build_chart_dto(plan_chart=self._chart("DISTRIBUTION"), dimensions=[], series=series, derived_axes=None, language="en")
         self.assertEqual(percent.metadata.y_axis.label, "Share of cases (%)")
         self.assertNotEqual(counts.metadata.y_axis.label, "Share of cases (%)")
 

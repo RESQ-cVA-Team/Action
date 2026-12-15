@@ -33,7 +33,7 @@ def _execute(value: ValueSpec, response: MetricsQueryResponse) -> ValueResult:
         patch.object(plan_executor, "resolve_plan_metric_origins", side_effect=lambda plan, **_: plan),
         patch.object(plan_executor.client, "query", return_value=response),
     ):
-        result = asyncio.run(plan_executor.execute_plan_async(plan, user_sub="user", trace_id="trace"))
+        result = asyncio.run(plan_executor.execute_plan_async(plan, user_sub="user", trace_id="trace", language="en"))
     assert not result.charts
     (answer,) = result.values
     return answer
