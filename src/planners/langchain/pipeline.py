@@ -22,6 +22,7 @@ from src.planners.langchain.examples import FewShotExample, get_few_shot_example
 from src.planners.langchain.llm_errors import is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm, get_llm_provider
 from src.planners.langchain.metric_data_types import metric_data_types_json, metric_options_json, multiple_choice_json, options_named, options_named_json
+from src.planners.langchain.scope_names import scopes_named_json
 from src.planners.langchain.prompt_loader import load_prompt_text
 from src.shared.ssot_loader import get_metric_data_type
 from src.util import env
@@ -445,7 +446,7 @@ plan_prompt: ChatPromptTemplate = ChatPromptTemplate.from_messages(  # type: ign
         ("system", "SCHEMA:\n{schema}"),
         ("system", "FEW_SHOT_EXAMPLES:\n{few_shots}"),
         ("system", "SUPPORTED_STAT_TESTS_JSON:\n{supported_stat_tests}"),
-        ("user", "USER_UTTERANCE:\n{question}\n\nANSWER:\n{answer}\n\nENTITIES_DETECTED(JSON):\n{entities}\n\nMETRIC_DATA_TYPES(JSON):\n{metric_data_types}\n\nMETRIC_OPTIONS(JSON):\n{metric_options}\n\nMULTIPLE_CHOICE(JSON):\n{multiple_choice}\n\nOPTIONS_NAMED(JSON):\n{options_named}"),
+        ("user", "USER_UTTERANCE:\n{question}\n\nANSWER:\n{answer}\n\nENTITIES_DETECTED(JSON):\n{entities}\n\nMETRIC_DATA_TYPES(JSON):\n{metric_data_types}\n\nMETRIC_OPTIONS(JSON):\n{metric_options}\n\nMULTIPLE_CHOICE(JSON):\n{multiple_choice}\n\nOPTIONS_NAMED(JSON):\n{options_named}\n\nSCOPES_NAMED(JSON):\n{scopes_named}"),
         MessagesPlaceholder("correction", optional=True),
     ]
 )
@@ -584,6 +585,7 @@ def generate_analysis_plan(
             "multiple_choice": multiple_choice_json(question, entities),
             "metric_options": metric_options_json(question, entities),
             "options_named": options_named_json(question, entities, language),
+            "scopes_named": scopes_named_json(question),
             "few_shots": few_shots_text,
             "language": language,
             "supported_stat_tests": json.dumps(_SUPPORTED_STAT_TESTS),

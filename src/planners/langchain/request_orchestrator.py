@@ -31,6 +31,7 @@ from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, 
 from src.planners.langchain.llm_factory import create_chat_llm
 from src.planners.langchain.metric_data_types import metric_options
 from src.planners.langchain.option_names import NEWEST_INSTRUCTION, names_in_question, user_words
+from src.planners.langchain.scope_names import names_all_hospitals
 from src.planners.langchain.pipeline import (
     _PLANNER_REQUEST_TIMEOUT_SECONDS,
     _STAT_TEST_KEYWORDS,
@@ -1085,15 +1086,6 @@ def _option_key_named(metric_code: str, text: str) -> Optional[str]:
     return None
 
 
-@lru_cache(maxsize=1)
-def _all_hospitals_phrases() -> List[str]:
-    """The SSOT names of the ALL scope in every language, but the bare word
-    ("all patients" names no hospitals)."""
-    item = next((item for item in ssot_loader.get_ssot_items("ScopeType.yml") if item.get("canonical") == "ALL"), {})
-    names = [str(name) for names in (item.get("synonyms") or {}).values() for name in names or []]
-    return [phrase for phrase in (ssot_loader.normalize_metric_text_key(name) for name in names) if " " in phrase]
-
-
 # Stored plans write scopeType; older ones scope_type.
 _ALL_ACCESSIBLE_SCOPE = re.compile(r'"(?:scopeType|scope_type)":\s*"all_accessible"', re.IGNORECASE)
 
@@ -1105,11 +1097,10 @@ def _drop_unrequested_all_hospitals_scopes(plan: AnalysisPlan, question: str, en
     refused. It is kept when the request names all hospitals, or the previous
     plan an edit carries over has it; otherwise the entry takes the default
     scope."""
-    words = ssot_loader.normalize_metric_text_key(user_words(question))
     previous_plan = question.split(NEWEST_INSTRUCTION)[0] if NEWEST_INSTRUCTION in (question or "") else ""
     if (
         any(scope.scope_type == "all_accessible" for scope in _extract_semantic_scopes(entities))
-        or any(re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", words) for phrase in _all_hospitals_phrases())
+        or names_all_hospitals(question)
         or _ALL_ACCESSIBLE_SCOPE.search(previous_plan)
     ):
         return plan
