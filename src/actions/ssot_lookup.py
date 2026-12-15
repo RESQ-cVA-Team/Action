@@ -89,10 +89,14 @@ def resolve_catalog_candidates(filename: str, raw_value: str) -> List[str]:
                 exact_matches.append(canonical)
             continue
 
-        if any(
-            normalized in alias or alias in normalized for alias in normalized_aliases
-        ):
+        words = normalized.split()
+        if any(_contains_words(words, alias.split()) or _contains_words(alias.split(), words) for alias in normalized_aliases):
             if canonical not in fuzzy_matches:
                 fuzzy_matches.append(canonical)
 
     return exact_matches or fuzzy_matches
+
+
+def _contains_words(words: List[str], part: List[str]) -> bool:
+    """Whether part's words appear in words, in a row."""
+    return any(words[i : i + len(part)] == part for i in range(len(words) - len(part) + 1))
