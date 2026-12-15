@@ -4,6 +4,7 @@ from typing import Any, Dict, List, TypedDict
 
 from src.domain.langchain.schema import AnalysisPlan, AnswerForm
 from src.planners.langchain.metric_data_types import metric_data_types_json, metric_options_json, multiple_choice_json, options_named_json
+from src.planners.langchain.scope_names import scopes_named_json
 
 _EXAMPLES_DIR = Path(__file__).resolve().parent / "fewshot_examples"
 
@@ -39,7 +40,8 @@ def get_few_shot_examples() -> List[FewShotExample]:
             f"METRIC_DATA_TYPES(JSON):\n{metric_data_types_json(data['user_utterance'], data['entities_detected'])}\n\n"
             f"METRIC_OPTIONS(JSON):\n{metric_options_json(data['user_utterance'], data['entities_detected'])}\n\n"
             f"MULTIPLE_CHOICE(JSON):\n{multiple_choice_json(data['user_utterance'], data['entities_detected'])}\n\n"
-            f"OPTIONS_NAMED(JSON):\n{options_named_json(data['user_utterance'], data['entities_detected'], 'en')}"
+            f"OPTIONS_NAMED(JSON):\n{options_named_json(data['user_utterance'], data['entities_detected'], 'en')}\n\n"
+            f"SCOPES_NAMED(JSON):\n{scopes_named_json(data['user_utterance'])}"
         )
         examples.append(
             {

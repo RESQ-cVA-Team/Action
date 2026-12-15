@@ -1,0 +1,52 @@
+{
+  "category": "scopes",
+  "user_utterance": "Show the median DTN per quarter in 2025 for all hospitals",
+  "entities_detected": {
+    "metric": [
+      "DTN"
+    ],
+    "group_by": [
+      "QUARTER"
+    ],
+    "date": [
+      "2025"
+    ]
+  },
+  "assistant": {
+    "charts": [
+      {
+        "chart_type": "LINE",
+        "metrics": [
+          {
+            "metric": "DTN",
+            "originScope": {
+              "scopeType": "all_accessible"
+            }
+          }
+        ],
+        "semantics": {
+          "intent": "TREND",
+          "measure": {
+            "type": "MEDIAN"
+          },
+          "time": {
+            "grain": "QUARTER",
+            "window": {
+              "start_date": "2025-01-01",
+              "end_date": "2025-12-31"
+            }
+          },
+          "x_axis": {
+            "role": "TIME",
+            "grain": "QUARTER"
+          },
+          "y_axis": {
+            "role": "AGGREGATE_VALUE",
+            "metric": "DTN",
+            "aggregation": "MEDIAN"
+          }
+        }
+      }
+    ]
+  }
+}

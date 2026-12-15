@@ -21,7 +21,7 @@ def test_only_metrics_the_request_lists_get_options() -> None:
 
 def test_every_example_counts_the_options_its_words_name() -> None:
     for example in get_few_shot_examples():
-        named = json.loads(example["user"].split("OPTIONS_NAMED(JSON):\n", 1)[1])
+        named = json.loads(example["user"].split("OPTIONS_NAMED(JSON):\n", 1)[1].split("\n\nSCOPES_NAMED", 1)[0])
         plan = json.loads(example["assistant"]) if isinstance(example["assistant"], str) else example["assistant"]
         entries = [m for chart in plan.get("charts") or [] for m in chart.get("metrics", [])] + list(plan.get("values") or [])
         # Groups compared (CT and MR) split the options named between their entries.
