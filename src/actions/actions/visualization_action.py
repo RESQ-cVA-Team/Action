@@ -1149,6 +1149,7 @@ class ActionOneShotGenerateVisualization(LongAction):
                             summary_cb=on_summary,
                             trace_id=trace_id,
                             query_cb=on_graphql_query,
+                            language=language,
                         )
                     )
 

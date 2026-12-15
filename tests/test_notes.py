@@ -28,6 +28,6 @@ def test_cases_without_a_recorded_answer_are_noted_per_metric_and_scope() -> Non
             result("My Hospital", {"metric_THROMBOLYSIS": SimpleNamespace(kpi_group=[kpi(909, [687]), kpi(100, [100])])}),
             result("My Hospital", {"metric_DTN": SimpleNamespace(kpi_group=[kpi(338, None)])}),
             result("Country", {"metric_THROMBOLYSIS": SimpleNamespace(kpi_group=[kpi(50, [50])])}),
-        ]
+        ], language="en"
     )
     assert [(n.key, n.params["scope"], n.params["unanswered"], n.params["total"]) for n in notices] == [("action.notes.unanswered", "My Hospital", "222", "1009")]

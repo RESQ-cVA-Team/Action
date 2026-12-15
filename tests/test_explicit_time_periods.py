@@ -42,7 +42,7 @@ class ExplicitTimePeriodTests(unittest.TestCase):
         self.assertEqual(starts, ["2023-01-01", "2025-07-01", "2026-04-01"])
 
     def test_title_lists_the_periods_instead_of_a_span(self) -> None:
-        title = _derive_title(_chart("QUARTER"), [Dimension(GroupByTime(grain="QUARTER", periods=PERIODS))], sampled_period_override="2023-01-01 to 2026-06-30")
+        title = _derive_title(_chart("QUARTER"), [Dimension(GroupByTime(grain="QUARTER", periods=PERIODS))], sampled_period_override="2023-01-01 to 2026-06-30", language="en")
         self.assertEqual(title, "Age at stroke onset for 2023-Q1, 2025-Q3, 2026-Q2")
 
     def test_reversed_period_is_rejected(self) -> None:

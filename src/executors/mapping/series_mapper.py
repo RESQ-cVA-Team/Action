@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, cast
 
 from src.domain.dto.charts.types import ChartPoint, ChartSeries
-from src.domain.graphql.request import TimePeriod
 from src.executors.planning.request_plan import CategoryView
 from src.executors.planning.ssot_metric_defaults import (
     build_distribution_bin_ranges,
@@ -15,7 +14,8 @@ from src.executors.planning.ssot_metric_defaults import (
     is_angels_awards_metric,
     is_enum_metric,
 )
-from src.shared.ssot_loader import get_enum_option_label, get_enum_options, get_metric_display_name
+from src.executors.chart_text import chart_text, range_text
+from src.shared.ssot_loader import get_enum_option_label, get_enum_options, get_metric_name
 
 # The x of a row that has no group or period.
 UNGROUPED_X = "value"
@@ -28,8 +28,14 @@ def _metric_code_from_alias(metric_alias: str) -> str:
     return code.upper()
 
 
-def metric_label_from_alias(metric_alias: str) -> str:
-    return get_metric_display_name(_metric_code_from_alias(metric_alias))
+def metric_label_from_alias(metric_alias: str, language: str) -> str:
+    return get_metric_name(_metric_code_from_alias(metric_alias), language)
+
+
+def _option_name(metric_code: str, label: str, language: str) -> str:
+    """A data API category as SSOT names its option in the user's language."""
+    key = get_enum_option_key(metric_code, label)
+    return (get_enum_option_label(metric_code, key, language) if key else None) or label
 
 
 def _is_calendar_month(start_dt: datetime, end_dt: datetime) -> bool:
@@ -86,24 +92,6 @@ def _grouped_time_period_label(tp_start: str, tp_end: Optional[str]) -> str:
             return start_dt.strftime("%Y-%m")
 
     return start_dt.strftime("%Y-%m-%d")
-
-
-def period_to_label(tp: TimePeriod) -> str:
-    start = tp.start_date
-    end = tp.end_date
-    if isinstance(start, str) and start:
-        try:
-            dt = datetime.fromisoformat(start)
-            return dt.strftime("%Y-%m")
-        except ValueError as exc:
-            raise ValueError(f"Invalid ISO start date in time period: {start!r}") from exc
-    if isinstance(start, str) and isinstance(end, str) and start and end:
-        return f"{start} to {end}"
-    if isinstance(start, str) and start:
-        return start
-    if isinstance(end, str) and end:
-        return end
-    return "period"
 
 
 def merge_series_by_name(series: List[ChartSeries]) -> List[ChartSeries]:
@@ -221,6 +209,7 @@ def _combine_options(
     case_counts: List[Any],
     known: Optional[int],
     combined: Sequence[str],
+    language: str,
 ) -> tuple[List[str], List[Any]]:
     """The combined options as one category and every other option as a
     second: the first counts their cases together, the second the rest of the
@@ -232,8 +221,8 @@ def _combine_options(
     if known is None:
         raise ValueError(f"Enum KPI payload for {metric_code} has no count of cases with a recorded answer.")
     chosen = sum(float(count) for key, count in zip(keys, case_counts) if key in combined and isinstance(count, (int, float)))
-    name = ", ".join(get_enum_option_label(metric_code, key) or key for key in combined)
-    return [name, "other"], [chosen, max(0.0, known - chosen)]
+    name = ", ".join(get_enum_option_label(metric_code, key, language) or key for key in combined)
+    return [name, chart_text("other", language)], [chosen, max(0.0, known - chosen)]
 
 
 def _category_value(
@@ -291,6 +280,8 @@ def map_metrics_payload_to_series(
     value_mode: str = "median",
     category_views: Optional[Dict[str, CategoryView]] = None,
     one_point_per_row: bool = False,
+    *,
+    language: str,
 ) -> List[ChartSeries]:
     series: List[ChartSeries] = []
     views = {code.strip().upper(): view for code, view in (category_views or {}).items()}
@@ -315,13 +306,17 @@ def map_metrics_payload_to_series(
                     derived_complement = True
 
             if is_enum and metric_labels and view.combined:
-                metric_labels, case_counts = _combine_options(metric_code, cast(List[str], metric_labels), case_counts, _known_cases(kpi.kpi1), view.combined)
+                metric_labels, case_counts = _combine_options(metric_code, cast(List[str], metric_labels), case_counts, _known_cases(kpi.kpi1), view.combined, language)
                 derived_complement = True
                 categories = [(0, metric_labels[0])]
             elif is_enum and metric_labels:
                 categories = _category_indices(metric_code, cast(List[str], metric_labels), view.include_no)
             else:
                 categories = []
+
+            def shown(label: str) -> str:
+                # Combined options are already named.
+                return label if view.combined else _option_name(metric_code, label, language)
 
             server_label = kpi.grouped_by.group_item_name if kpi.grouped_by else None
             origin_label = _origin_label_from_kpi_group(kpi)
@@ -351,7 +346,7 @@ def map_metrics_payload_to_series(
                 if add_time_period_labels and tp_start:
                     x_value = _grouped_time_period_label(str(tp_start), str(tp_end) if tp_end else None)
                 elif server_label:
-                    mapped = get_enum_option_label(group_by_field, server_label) if group_by_field else None
+                    mapped = get_enum_option_label(group_by_field, server_label, language) if group_by_field else None
                     x_value = mapped or server_label
                 else:
                     x_value = UNGROUPED_X
@@ -374,16 +369,16 @@ def map_metrics_payload_to_series(
 
                         name_parts: List[str] = []
                         if include_metric_alias:
-                            name_parts.append(metric_label_from_alias(metric_name))
+                            name_parts.append(metric_label_from_alias(metric_name, language))
                         name_parts.extend([part for part in label_parts if part])
                         if origin_label:
                             name_parts.append(origin_label)
                         if scope_label and scope_label not in name_parts:
                             name_parts.append(scope_label)
                         if not name_parts:
-                            name_parts.append(metric_label_from_alias(metric_name))
+                            name_parts.append(metric_label_from_alias(metric_name, language))
                         if len(categories) > 1 or view.combined:
-                            name_parts.append(category_label)
+                            name_parts.append(shown(category_label))
                         series.append(
                             ChartSeries(
                                 name=" — ".join(name_parts),
@@ -401,14 +396,14 @@ def map_metrics_payload_to_series(
 
                 name_parts: List[str] = []
                 if include_metric_alias:
-                    name_parts.append(metric_label_from_alias(metric_name))
+                    name_parts.append(metric_label_from_alias(metric_name, language))
                 name_parts.extend([part for part in label_parts if part])
                 if origin_label:
                     name_parts.append(origin_label)
                 if scope_label and scope_label not in name_parts:
                     name_parts.append(scope_label)
                 if not name_parts:
-                    name_parts.append(metric_label_from_alias(metric_name))
+                    name_parts.append(metric_label_from_alias(metric_name, language))
                 series_name = " — ".join(name_parts)
                 series.append(
                     ChartSeries(
@@ -433,12 +428,12 @@ def map_metrics_payload_to_series(
 
             parts: List[str] = []
             if include_metric_alias:
-                parts.append(metric_label_from_alias(metric_name))
+                parts.append(metric_label_from_alias(metric_name, language))
             parts.extend([part for part in label_parts if part])
             if origin_label:
                 parts.append(origin_label)
             if server_label:
-                mapped = get_enum_option_label(group_by_field, server_label) if group_by_field else None
+                mapped = get_enum_option_label(group_by_field, server_label, language) if group_by_field else None
                 parts.append(mapped or server_label)
             if scope_label and scope_label not in parts:
                 parts.append(scope_label)
@@ -447,13 +442,13 @@ def map_metrics_payload_to_series(
                 start = kpi.time_period.start_date
                 end = kpi.time_period.end_date
                 if isinstance(start, str) and isinstance(end, str):
-                    parts.append(f"{start} to {end}")
+                    parts.append(range_text(start, end, language))
                 elif isinstance(start, str):
                     parts.append(start)
                 elif isinstance(end, str):
                     parts.append(end)
 
-            series_name = " — ".join(parts) if parts else metric_label_from_alias(metric_name)
+            series_name = " — ".join(parts) if parts else metric_label_from_alias(metric_name, language)
 
             if kpi.kpi1.d1:
                 bin_values: List[Any] = list(kpi.kpi1.d1.case_count)
@@ -469,7 +464,7 @@ def map_metrics_payload_to_series(
                 if is_angels_awards_metric(metric_code):
                     points = [
                         ChartPoint(
-                            x=category_label,
+                            x=shown(category_label),
                             y=_category_value(
                                 kpi.kpi1,
                                 case_counts,
@@ -482,11 +477,11 @@ def map_metrics_payload_to_series(
                     ]
                 elif value_mode == "percent":
                     points = [
-                        ChartPoint(x=label, y=_category_value(kpi.kpi1, case_counts, index, value_mode, derived_complement))
+                        ChartPoint(x=shown(label), y=_category_value(kpi.kpi1, case_counts, index, value_mode, derived_complement))
                         for index, label in enumerate(cast(List[str], metric_labels))
                     ]
                 else:
-                    points = [ChartPoint(x=label, y=float(count)) for label, count in zip(cast(List[str], metric_labels), category_values)]
+                    points = [ChartPoint(x=shown(label), y=float(count)) for label, count in zip(cast(List[str], metric_labels), category_values)]
 
             series.append(
                 ChartSeries(

@@ -164,6 +164,7 @@ class ActionGuidedGenerateVisualization(Action):  # pyright: ignore
                     summary_cb=on_summary,
                     trace_id=trace_id,
                     query_cb=on_graphql_query,
+                    language=language,
                 )
                 visualization_payload = visualization.model_dump(mode="json")
                 dispatcher.utter_message(json_message=visualization_payload)

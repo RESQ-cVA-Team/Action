@@ -16,14 +16,14 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional, cast
 
 from src.domain.dto.charts.types import ChartAxis
-from src.shared.ssot_loader import get_metric_display_name, get_metric_metadata
+from src.executors.chart_text import chart_text, unit_text
+from src.shared.ssot_loader import get_metric_metadata, get_metric_name
 
 logger = logging.getLogger(__name__)
 
 _METRIC_METADATA: Dict[str, Any] = get_metric_metadata()
 
 _NON_KEY_CHARACTERS = re.compile(r"[^a-z0-9]+")
-_AXIS_ACRONYMS = {"NIHSS", "DTN", "IVT", "EVT", "TIA", "LVO", "ICH", "SAH", "CT", "MRI"}
 _NICE_BIN_BASES: tuple[float, ...] = (1.0, 2.0, 2.5, 5.0, 10.0)
 _IMPLICIT_DISTRIBUTION_TARGET_BINS = 20
 _IMPLICIT_DISTRIBUTION_MIN_BINS = 14
@@ -425,32 +425,6 @@ def _mapping_to_dict(value: Any) -> Dict[str, Any]:
     return cast(Dict[str, Any], value)
 
 
-def _normalize_axis_display_label(raw: str) -> str:
-    text = (raw or "").strip()
-    if not text:
-        return ""
-
-    def _word_case(word: str) -> str:
-        token = word.strip()
-        if not token:
-            return token
-        if token.upper() in _AXIS_ACRONYMS:
-            return token.upper()
-        if token.isupper() and len(token) <= 4:
-            return token
-        if token[:1].isdigit():
-            return token
-        return token[:1].upper() + token[1:].lower()
-
-    out_words: list[str] = []
-    for word in text.split():
-        if "-" in word:
-            out_words.append("-".join(_word_case(p) for p in word.split("-")))
-        else:
-            out_words.append(_word_case(word))
-    return " ".join(out_words)
-
-
 def get_enum_labels(metric_code: str) -> Optional[list[str]]:
     """Return SSOT display labels for an Enum metric's categories, in property order.
 
@@ -570,15 +544,15 @@ def resolve_minutes_distribution_layout(
     )
 
 
-def get_histogram_axes(metric_code: str, x_min: int, x_max: int) -> tuple[ChartAxis, ChartAxis]:
-    """Return (x_axis, y_axis) for a histogram chart from SSOT metadata."""
+def get_histogram_axes(metric_code: str, x_min: int, x_max: int, language: str) -> tuple[ChartAxis, ChartAxis]:
+    """Return (x_axis, y_axis) for a histogram chart from SSOT metadata, in the user's language."""
     code = (metric_code or "").upper()
     meta = _mapping_to_dict(_METRIC_METADATA.get(code))
 
-    display = _normalize_axis_display_label(get_metric_display_name(code))
+    display = get_metric_name(code, language)
 
     unit_any: Any = meta.get("unit") or _mapping_to_dict(meta.get("numeric")).get("unit")
     unit: Optional[str] = cast(Optional[str], unit_any)
 
-    x_label = f"{display} ({unit})" if unit else display
-    return ChartAxis(label=x_label, min_value=x_min, max_value=x_max), ChartAxis(label="Cases")
+    x_label = f"{display} ({unit_text(unit, language)})" if unit else display
+    return ChartAxis(label=x_label, min_value=x_min, max_value=x_max), ChartAxis(label=chart_text("cases", language))

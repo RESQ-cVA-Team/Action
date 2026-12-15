@@ -25,6 +25,7 @@ def _quarterly(value_mode: str):
         group_by_field=None,
         add_time_period_labels=True,
         value_mode=value_mode,
+        language="en",
     )
     return [point.y for item in series for point in item.data]
 
@@ -50,6 +51,7 @@ class EmptyPeriodTests(unittest.TestCase):
             group_by_field="SEX",
             add_time_period_labels=False,
             value_mode="median",
+            language="en",
         )
         self.assertIsNone(series[0].data[0].y)
 
@@ -65,6 +67,7 @@ class EmptyPeriodTests(unittest.TestCase):
                 group_by_field="SEX",
                 add_time_period_labels=False,
                 value_mode="median",
+                language="en",
             )
 
 
@@ -85,6 +88,7 @@ class EmptyCohortShareTests(unittest.TestCase):
             group_by_field=None,
             add_time_period_labels=True,
             value_mode="percent",
+            language="en",
         )
         self.assertEqual([point.y for item in series for point in item.data], [25.0, None])
 
@@ -102,6 +106,7 @@ class EmptyCohortShareTests(unittest.TestCase):
             group_by_field="SEX",
             add_time_period_labels=False,
             value_mode="percent",
+            language="en",
         )
         self.assertEqual([point.y for item in series for point in item.data], [None, None])
 

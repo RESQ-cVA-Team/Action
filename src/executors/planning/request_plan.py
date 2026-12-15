@@ -47,7 +47,7 @@ class RequestSpec:
     one_point_per_row: bool = False
 
 
-def _build_case_filter(chart_filter: Optional[Any], filter_dims: List[Dimension], combo: tuple[Any, ...]) -> tuple[Optional[Any], List[str]]:
+def _build_case_filter(chart_filter: Optional[Any], filter_dims: List[Dimension], combo: tuple[Any, ...], language: str) -> tuple[Optional[Any], List[str]]:
     combo_filters: List[Any] = []
     label_parts: List[str] = []
 
@@ -55,7 +55,7 @@ def _build_case_filter(chart_filter: Optional[Any], filter_dims: List[Dimension]
         gql_filter = dim.filter_for(cat)
         if gql_filter is not None:
             combo_filters.append(gql_filter)
-        label_parts.append(dim.label_for(cat))
+        label_parts.append(dim.label_for(cat, language))
 
     if len(combo_filters) == 0:
         return chart_filter, label_parts
@@ -87,6 +87,8 @@ def build_primary_request_specs(
     value_mode: str = "median",
     category_views: Optional[Sequence[CategoryView]] = None,
     one_point_per_row: bool = False,
+    *,
+    language: str,
 ) -> List[RequestSpec]:
     specs: List[RequestSpec] = []
     per_metric_data_origin = any(origin is not None for origin in (metric_data_origins or []))
@@ -102,7 +104,7 @@ def build_primary_request_specs(
         return {code: view for code, view in out.items() if view != CategoryView()}
 
     for combo in combos_list:
-        case_filter, label_parts = _build_case_filter(chart_filter, filter_dims, combo)
+        case_filter, label_parts = _build_case_filter(chart_filter, filter_dims, combo, language)
 
         req_time_period: TimePeriod | List[TimePeriod] = batched_time_periods if batched_time_enabled else time_period
 

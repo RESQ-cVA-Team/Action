@@ -218,9 +218,6 @@ def get_metric_metadata() -> Dict[str, Dict[str, Any]]:
         if descriptions:
             meta["descriptions"] = descriptions
 
-        # Display name: prefer first synonym if available
-        if synonyms:
-            meta["display_name"] = synonyms[0]
         # Numeric-specific (nested or flat)
         numeric = _ci_get(item, "numeric")
         if isinstance(numeric, dict):
@@ -571,19 +568,6 @@ def get_metric_description(metric_code: str, language: str) -> Optional[str]:
     return descriptions.get(language) or descriptions.get("en")
 
 
-def get_metric_display_name(metric_code: str) -> str:
-    """Return SSOT-preferred display name for a metric (first synonym), fallback to canonical code.
-
-    Avoids local formatting in executors; centralizes presentation in the loader.
-    """
-    code = (metric_code or "").upper()
-    meta = _metric_meta_cached().get(code) or {}
-    disp = meta.get("display_name")
-    if isinstance(disp, str) and disp.strip():
-        return disp
-    return code
-
-
 def get_metric_data_type(metric_code: str) -> Optional[str]:
     """SSOT data_type of a metric (Numeric or Enum), None for an unknown code."""
     data_type = (_metric_meta_cached().get((metric_code or "").upper()) or {}).get("data_type")
@@ -612,7 +596,7 @@ def get_enum_options(metric_code: str) -> Dict[str, str]:
     return {key: entry["synonyms"][0] for key, entry in options.items()}
 
 
-def get_enum_option_label(metric_code: str, key: str, language: str = "en") -> Optional[str]:
+def get_enum_option_label(metric_code: str, key: str, language: str) -> Optional[str]:
     """Return preferred label for an enum option of a given metric from SSOT,
     in `language` when SSOT names it there, else in English.
 
@@ -638,83 +622,47 @@ def get_enum_option_label(metric_code: str, key: str, language: str = "en") -> O
     return None
 
 
-def get_canonical_display_name(canonical: str) -> str:
-    """Return display name for a canonical field/metric from SSOT synonyms.
+def _first_name(item: Dict[str, Any], language: Optional[str]) -> Optional[str]:
+    """An SSOT item's first name in `language`, else in English."""
+    synonyms = item.get("synonyms")
+    if isinstance(synonyms, dict):
+        for lang in (language, "en"):
+            names = synonyms.get(lang) if lang else None
+            if isinstance(names, list) and names:
+                return str(names[0])
+    return _first_synonym(item)
 
-    Prefers MetricType.yml first; if not found, falls back to canonical value.
-    """
+
+def get_field_name(canonical: str, language: Optional[str]) -> str:
+    """A metric's or grouping field's first SSOT name in `language`, else in English, else its code."""
     code = (canonical or "").upper()
-    meta = _metric_meta_cached().get(code)
-    if meta:
-        disp = meta.get("display_name")
-        if isinstance(disp, str) and disp.strip():
-            return disp
-    # Optional: check GroupByType.yml for synonyms
-    try:
-        items = _load_yaml("GroupByType.yml")
-        for it in items:
-            can = it.get("canonical")
-            if isinstance(can, str) and can.upper() == code:
-                lbl = _first_synonym(it)
-                if lbl:
-                    return lbl
-    except Exception:
-        _LOGGER.debug(
-            "Failed to resolve GroupByType display label; using canonical fallback",
-            exc_info=True,
-            extra={
-                "log_context": {
-                    "event": "ssot_loader.groupby_display_name.fallback",
-                    "operation": "get_canonical_display_name",
-                    "outcome": "degraded",
-                    "canonical": code,
-                    "filename": "GroupByType.yml",
-                }
-            },
-        )
+    if code in _metric_meta_cached():
+        return get_metric_name(code, language)
+    for item in _load_yaml("GroupByType.yml"):
+        if str(item.get("canonical") or "").upper() == code:
+            return _first_name(item, language) or code
     return code
 
 
-def _label_from_simple_type_file(filename: str, value: str) -> Optional[str]:
-    """Return label from simple SSOT type files (e.g., SexType.yml, StrokeType.yml) using first synonym.
-
-    Matches by canonical (case-insensitive). Returns None if not found.
-    """
-    try:
-        items = _load_yaml(filename)
-        val_up = (value or "").upper()
-        for it in items:
-            can = it.get("canonical")
-            if isinstance(can, str) and can.upper() == val_up:
-                return _first_synonym(it) or can
-    except Exception:
-        _LOGGER.debug(
-            "Failed to resolve SSOT simple-type label; returning None",
-            exc_info=True,
-            extra={
-                "log_context": {
-                    "event": "ssot_loader.simple_type_label.fallback",
-                    "operation": "_label_from_simple_type_file",
-                    "outcome": "degraded",
-                    "filename": filename,
-                    "value": value,
-                }
-            },
-        )
-        return None
-    return None
+def _simple_type_label(filename: str, value: str, language: Optional[str]) -> str:
+    """A value's first name in a simple SSOT type file (SexType.yml, ...), else the value."""
+    value_up = (value or "").upper()
+    for item in _load_yaml(filename):
+        if str(item.get("canonical") or "").upper() == value_up:
+            return _first_name(item, language) or value
+    return value
 
 
-def get_sex_label(value: str) -> str:
-    return _label_from_simple_type_file("SexType.yml", value) or value
+def get_sex_label(value: str, language: Optional[str]) -> str:
+    return _simple_type_label("SexType.yml", value, language)
 
 
-def get_stroke_label(value: str) -> str:
-    return _label_from_simple_type_file("StrokeType.yml", value) or value
+def get_stroke_label(value: str, language: Optional[str]) -> str:
+    return _simple_type_label("StrokeType.yml", value, language)
 
 
-def get_boolean_label(value: str) -> str:
-    return _label_from_simple_type_file("BooleanType.yml", value) or value
+def get_boolean_label(value: str, language: Optional[str]) -> str:
+    return _simple_type_label("BooleanType.yml", value, language)
 
 
 def resolve_sex(value: str) -> Optional[str]:
@@ -746,9 +694,8 @@ __all__ = [
     "get_metric_metadata",
     "get_metric_text_lookup",
     "validate_metric_metadata_complete",
-    "get_metric_display_name",
     "get_enum_option_label",
-    "get_canonical_display_name",
+    "get_field_name",
     "resolve_chart_type",
     "resolve_groupby_canonical",
     "get_sex_label",

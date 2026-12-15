@@ -27,6 +27,7 @@ def _map(kpi, value_mode, **kwargs):
         group_by_field=None,
         value_mode=value_mode,
         **kwargs,
+        language="en",
     )
 
 

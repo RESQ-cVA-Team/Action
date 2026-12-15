@@ -44,7 +44,7 @@ def _execute(chart: ChartSpec, response: MetricsQueryResponse) -> VisualizationR
         patch.object(plan_executor, "resolve_plan_metric_origins", side_effect=lambda plan, **_: plan),
         patch.object(plan_executor.client, "query", return_value=response),
     ):
-        return asyncio.run(plan_executor.execute_plan_async(AnalysisPlan(charts=[chart]), user_sub="user", trace_id="trace"))
+        return asyncio.run(plan_executor.execute_plan_async(AnalysisPlan(charts=[chart]), user_sub="user", trace_id="trace", language="en"))
 
 
 class BoxPlotTests(unittest.TestCase):

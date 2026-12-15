@@ -1,11 +1,9 @@
 import asyncio
 import json
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Mapping, Optional, cast
-from uuid import uuid4
 
 from src.domain.dto.analytics import StatisticalTestResult
 from src.domain.dto.charts.types import ChartMetric, ChartSeries
@@ -21,6 +19,7 @@ from src.domain.graphql.request import StrokeFilter as GQLStrokeFilter
 from src.domain.graphql.request import TimePeriod, create_and_filter, default_time_bounds
 from src.domain.graphql.response import Metric
 from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTestSpec, ValueSpec, overlapping_options
+from src.executors.chart_text import chart_text, range_text
 from src.executors.graphql.client import GraphQLProxyClient
 from src.executors.mapping.chart_builder import build_chart_dto, format_filter_text, trim_numeric_chart_zero_tails
 from src.executors.mapping.filter_mapper import to_gql_filter
@@ -30,6 +29,7 @@ from src.executors.mapping.summary_builder import (
 )
 from src.executors.planning.metric_request_factory import (
     build_metric_requests,
+    origin_scope_label,
 )
 from src.executors.planning.origin_scope_resolver import (
     OriginScopeResolutionError,
@@ -50,13 +50,12 @@ from src.executors.planning.time_buckets import window_dates
 from src.executors.planning.value_plan import value_chart, value_period
 from src.executors.transport.request_runner import run_graphql_request
 from src.shared.ssot_loader import (
-    get_metric_display_name,
+    get_metric_name,
     get_statistics_metric_enum_map,
     resolve_groupby_canonical,
 )
 from src.util import env as env_util
 from src.util.coalesce import coalesce
-from src.util.logging_utils import bind_current_context
 
 logger = logging.getLogger(__name__)
 # Privacy/safety defaults:
@@ -92,10 +91,6 @@ def _parse_timeout_env(name: str, raw_value: str, minimum: int) -> int:
 _executor_default_concurrency_raw = env_util.get_env("EXECUTOR_DEFAULT_MAX_CONCURRENCY", default="4") or "4"
 _executor_default_concurrency = _parse_positive_int_env("EXECUTOR_DEFAULT_MAX_CONCURRENCY", _executor_default_concurrency_raw, 1)
 _EXECUTOR_DEFAULT_MAX_CONCURRENCY = _executor_default_concurrency
-
-_executor_sync_concurrency_raw = env_util.get_env("EXECUTOR_SYNC_MAX_CONCURRENCY", default="1") or "1"
-_executor_sync_concurrency = _parse_positive_int_env("EXECUTOR_SYNC_MAX_CONCURRENCY", _executor_sync_concurrency_raw, 1)
-_EXECUTOR_SYNC_MAX_CONCURRENCY = _executor_sync_concurrency
 
 proxy_url = env_util.require_any_env("RASA_PROXY_URL")
 graphql_target = env_util.require_any_env("RASA_PROXY_GRAPHQL_TARGET")
@@ -233,15 +228,13 @@ def _cohort_time_period(test: StatisticalTestSpec, metric: Optional[Any]) -> Dic
     return {"startDate": start, "endDate": end}
 
 
-def _cohort_label(metric: Optional[Any], fallback: str) -> str:
-    """The cohort's scope label, the patients its filters keep and its own period."""
-    scope = getattr(metric, "origin_scope", None)
-    scope_label = scope.label.strip() if scope is not None and scope.label and scope.label.strip() else None
-    filters = getattr(metric, "filters", None)
-    patients = format_filter_text(filters) if filters is not None else ""
+def _cohort_label(metric: Optional[Any], fallback_key: str, language: str) -> str:
+    """The cohort's scope, the patients its filters keep and its own period, in the user's language."""
+    scope_label = origin_scope_label(getattr(metric, "origin_scope", None), language)
+    patients = format_filter_text(getattr(metric, "filters", None), language)
     own = getattr(metric, "period", None)
-    period = _label_from_date_bounds(*(day.isoformat() for day in window_dates(own)), "") if own is not None else None
-    return ", ".join(part for part in (scope_label, patients if patients != "all patients" else None, period) if part) or fallback
+    period = _label_from_date_bounds(*(day.isoformat() for day in window_dates(own)), language) if own is not None else None
+    return ", ".join(part for part in (scope_label, patients, period) if part) or chart_text(fallback_key, language)
 
 
 def _translate_mann_whitney_metrics(metrics: List[Any], trace_id: str) -> List[str]:
@@ -279,9 +272,7 @@ def _translate_mann_whitney_metrics(metrics: List[Any], trace_id: str) -> List[s
     return translated_metrics
 
 
-def _label_from_date_bounds(start_date: Optional[str], end_date: Optional[str], fallback: str) -> str:
-    if not start_date or not end_date:
-        return fallback
+def _label_from_date_bounds(start_date: str, end_date: str, language: str) -> str:
     quarter_lookup = {
         ("01-01", "03-31"): "Q1",
         ("04-01", "06-30"): "Q2",
@@ -294,7 +285,7 @@ def _label_from_date_bounds(start_date: Optional[str], end_date: Optional[str], 
         quarter = quarter_lookup.get((start_date[5:10], end_date[5:10]))
         if quarter is not None:
             return f"{quarter} {start_date[:4]}"
-    return f"{start_date} to {end_date}"
+    return range_text(start_date, end_date, language)
 
 
 def _execute_mann_whitney_query(
@@ -311,6 +302,7 @@ def _execute_mann_whitney_query(
     time_period_payload_b: Dict[str, str],
     cohort_filter_a: Optional[Any],
     cohort_filter_b: Optional[Any],
+    language: str,
 ) -> List[StatisticalTestResult]:
     # Shared GraphQL execution path for both standard and temporal MW comparisons.
     query = """
@@ -354,7 +346,7 @@ query MannWhitney($metric: [StatisticsMetricEnum!]!, $cohortA: CohortFilterInput
                 test_type="MANN_WHITNEY_U_TEST",
                 status="skipped",
                 reason="Mann-Whitney endpoint returned no payload",
-                title="Mann-Whitney U Test: skipped",
+                title=chart_text("mann_whitney.skipped", language),
                 details={"trace_id": trace_id},
             )
         ]
@@ -373,7 +365,7 @@ query MannWhitney($metric: [StatisticsMetricEnum!]!, $cohortA: CohortFilterInput
                 test_type="MANN_WHITNEY_U_TEST",
                 status="error",
                 reason=error_message,
-                title="Mann-Whitney U Test: error",
+                title=chart_text("mann_whitney.error", language),
                 details={"trace_id": trace_id},
             )
         ]
@@ -385,7 +377,7 @@ query MannWhitney($metric: [StatisticsMetricEnum!]!, $cohortA: CohortFilterInput
                 test_type="MANN_WHITNEY_U_TEST",
                 status="skipped",
                 reason="Mann-Whitney endpoint returned empty data",
-                title="Mann-Whitney U Test: skipped",
+                title=chart_text("mann_whitney.skipped", language),
                 details={"trace_id": trace_id},
             )
         ]
@@ -399,12 +391,13 @@ query MannWhitney($metric: [StatisticsMetricEnum!]!, $cohortA: CohortFilterInput
                 test_type="MANN_WHITNEY_U_TEST",
                 status="error",
                 reason="Mann-Whitney response shape is invalid",
-                title="Mann-Whitney U Test: error",
+                title=chart_text("mann_whitney.error", language),
                 details={"trace_id": trace_id},
             )
         ]
 
     out: List[StatisticalTestResult] = []
+    metric_codes = {gql_name: code for code, gql_name in get_statistics_metric_enum_map().items()}
     rows = cast(List[object], rows_raw)
     for row_any in rows:
         if not isinstance(row_any, dict):
@@ -427,7 +420,8 @@ query MannWhitney($metric: [StatisticsMetricEnum!]!, $cohortA: CohortFilterInput
         cohort_b = cast(Dict[str, Any], row.get("cohortB") or {})
 
         metric_name = row.get("metric")
-        metric_label = str(metric_name) if isinstance(metric_name, str) else "UNKNOWN"
+        metric_code = metric_codes.get(metric_name) if isinstance(metric_name, str) else None
+        metric_label = get_metric_name(metric_code, language) if metric_code else str(metric_name or "UNKNOWN")
 
         out.append(
             StatisticalTestResult(
@@ -435,7 +429,7 @@ query MannWhitney($metric: [StatisticsMetricEnum!]!, $cohortA: CohortFilterInput
                 status="success",
                 p_value=p_value,
                 passed=significant,
-                title=f"Mann-Whitney U Test: {metric_label}",
+                title=chart_text("mann_whitney.title", language, metric=metric_label),
                 details={
                     "trace_id": trace_id,
                     "metric": metric_label,
@@ -574,7 +568,7 @@ def _dedupe_statistical_results(
     return deduped
 
 
-def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_id: str, job_id: Optional[str] = None) -> List[StatisticalTestResult]:
+def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_id: str, language: str, job_id: Optional[str] = None) -> List[StatisticalTestResult]:
     base_filter = to_gql_filter(test.filters)
 
     metrics = test.metrics or []
@@ -598,8 +592,8 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
         )
     data_origin_payload_a: Dict[str, Any] = cast(Any, metric_a_origin).model_dump(by_alias=True, exclude_none=True)
     data_origin_payload_b: Dict[str, Any] = cast(Any, metric_b_origin).model_dump(by_alias=True, exclude_none=True)
-    label_a = _cohort_label(metric_a, "Cohort A")
-    label_b = _cohort_label(metric_b, "Cohort B")
+    label_a = _cohort_label(metric_a, "cohort_a", language)
+    label_b = _cohort_label(metric_b, "cohort_b", language)
 
     case_filter_a = _cohort_case_filter(base_filter, metric_a)
     case_filter_b = _cohort_case_filter(base_filter, metric_b)
@@ -616,11 +610,12 @@ def _execute_mann_whitney_test(test: StatisticalTestSpec, user_sub: str, trace_i
         time_period_payload_b=_cohort_time_period(test, metric_b),
         cohort_filter_a=case_filter_a,
         cohort_filter_b=case_filter_b,
+        language=language,
     )
     return _ensure_mann_whitney_cohort_viability(results, trace_id)
 
 
-def _execute_statistical_tests(plan: AnalysisPlan, user_sub: str, trace_id: str, job_id: Optional[str] = None) -> List[StatisticalTestResult]:
+def _execute_statistical_tests(plan: AnalysisPlan, user_sub: str, trace_id: str, language: str, job_id: Optional[str] = None) -> List[StatisticalTestResult]:
     tests = plan.statistical_tests or []
     results: List[StatisticalTestResult] = []
 
@@ -634,7 +629,7 @@ def _execute_statistical_tests(plan: AnalysisPlan, user_sub: str, trace_id: str,
                 clarification_type="analysis_plan",
                 clarification_options=[],
             )
-        results.extend(_execute_mann_whitney_test(test=test, user_sub=user_sub, job_id=job_id, trace_id=trace_id))
+        results.extend(_execute_mann_whitney_test(test=test, user_sub=user_sub, job_id=job_id, trace_id=trace_id, language=language))
 
     return results
 
@@ -881,7 +876,7 @@ def _parse_iso_date(value: str) -> datetime:
         ) from exc
 
 
-def _sampled_period_from_specs(specs: List[RequestSpec]) -> Optional[str]:
+def _sampled_period_from_specs(specs: List[RequestSpec], language: str) -> Optional[str]:
     starts: List[tuple[datetime, str]] = []
     ends: List[tuple[datetime, str]] = []
 
@@ -915,35 +910,12 @@ def _sampled_period_from_specs(specs: List[RequestSpec]) -> Optional[str]:
     if start_text and end_text:
         if start_text == end_text:
             return start_text
-        return f"{start_text} to {end_text}"
+        return range_text(start_text, end_text, language)
     if start_text:
-        return f"{start_text} onward"
+        return chart_text("from_date", language, start=start_text)
     if end_text:
-        return f"up to {end_text}"
+        return chart_text("until_date", language, end=end_text)
     return None
-
-
-def execute_plan(plan: AnalysisPlan, user_sub: str, job_id: Optional[str] = None) -> VisualizationResponse:
-    """Sync wrapper that delegates to the async implementation with concurrency=1.
-
-    - If no event loop is running, run the coroutine directly with asyncio.run.
-    - If an event loop is already running, offload to a new thread and run a fresh loop there.
-    """
-    trace_id = uuid4().hex
-    coro = execute_plan_async(
-        plan,
-        user_sub,
-        job_id=job_id,
-        max_concurrency=_EXECUTOR_SYNC_MAX_CONCURRENCY,
-        trace_id=trace_id,
-    )
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coro)
-    with ThreadPoolExecutor(max_workers=1) as ex:
-        fut = ex.submit(bind_current_context(asyncio.run), coro)
-        return fut.result()
 
 
 ProgressCallback = Callable[[str], None]
@@ -959,6 +931,7 @@ class ExecutionContext:
     progress_cb: Optional[ProgressCallback]
     log_graphql_query: bool
     query_cb: Optional[QueryDebugCallback]
+    language: str
 
 
 @dataclass(frozen=True)
@@ -979,21 +952,21 @@ def _emit_progress(context: ExecutionContext, completed: int, total: int, prefix
         context.progress_cb(f"{prefix}…")
 
 
-def _request_label(spec: RequestSpec) -> str:
+def _request_label(spec: RequestSpec, language: str) -> str:
     """The scope and the categories one request fetches ("My Hospital - male")."""
     parts = [spec.scope_label.strip()] if spec.scope_label and spec.scope_label.strip() else []
     parts += [part.strip() for part in spec.label_parts if part.strip() and part.strip() not in parts]
-    return " - ".join(parts) or "one requested scope"
+    return " - ".join(parts) or chart_text("scope.unnamed", language)
 
 
-def _request_scope_label(spec: RequestSpec) -> str:
+def _request_scope_label(spec: RequestSpec, language: str) -> str:
     if spec.scope_label and spec.scope_label.strip():
         return spec.scope_label.strip()
     if spec.label_parts:
         joined = " - ".join([part for part in spec.label_parts if part.strip()])
         if joined:
             return joined
-    return "one requested scope"
+    return chart_text("scope.unnamed", language)
 
 
 def _known_and_unanswered(kpi1: Any) -> tuple[Optional[int], int]:
@@ -1006,7 +979,7 @@ def _known_and_unanswered(kpi1: Any) -> tuple[Optional[int], int]:
     return known[0], cohort - known[0]
 
 
-def _unanswered_notices(request_results: List[RequestExecutionResult]) -> List[Notice]:
+def _unanswered_notices(request_results: List[RequestExecutionResult], language: str) -> List[Notice]:
     """For each metric and scope of a chart, the cases its counts and shares
     leave out for lack of a recorded answer."""
     tallies: Dict[tuple[str, str], List[int]] = {}
@@ -1014,7 +987,7 @@ def _unanswered_notices(request_results: List[RequestExecutionResult]) -> List[N
         for alias, metric in (result.metrics_payload or {}).items():
             for kpi in metric.kpi_group:
                 known, unanswered = _known_and_unanswered(kpi.kpi1)
-                tally = tallies.setdefault((metric_label_from_alias(alias), _request_scope_label(result.spec)), [0, 0])
+                tally = tallies.setdefault((metric_label_from_alias(alias, language), _request_scope_label(result.spec, language)), [0, 0])
                 tally[0] += unanswered
                 tally[1] += (known or 0) + unanswered
     return [
@@ -1024,13 +997,13 @@ def _unanswered_notices(request_results: List[RequestExecutionResult]) -> List[N
     ]
 
 
-def _overlapping_options_notices(plan: AnalysisPlan) -> List[Notice]:
+def _overlapping_options_notices(plan: AnalysisPlan, language: str) -> List[Notice]:
     """A metric whose cases can have several options, shown with more than
     one of them in a chart or among the values: they are not counted
     together and their shares don't add up."""
     groups: List[List[Any]] = [list(chart.metrics) for chart in plan.charts or []] + [list(plan.values or [])]
     overlapping = {code for entries in groups for code in overlapping_options(entries)}
-    return [Notice(key="action.notes.options_overlap", params={"metric": get_metric_display_name(code)}) for code in sorted(overlapping)]
+    return [Notice(key="action.notes.options_overlap", params={"metric": get_metric_name(code, language)}) for code in sorted(overlapping)]
 
 
 def _is_box(chart: Any) -> bool:
@@ -1069,6 +1042,7 @@ def _primary_specs(
     metric_requests: List[MetricRequest],
     metric_data_origins: List[Optional[DataOrigin]],
     metric_scope_labels: List[Optional[str]],
+    language: str,
 ) -> List[RequestSpec]:
     return build_primary_request_specs(
         metric_requests=metric_requests,
@@ -1086,6 +1060,7 @@ def _primary_specs(
         value_mode=_chart_value_mode(plan_chart),
         category_views=[CategoryView(include_no=metric.include_category_detail, combined=tuple(metric.categories or ())) for metric in plan_chart.metrics],
         one_point_per_row=_is_box(plan_chart),
+        language=language,
     )
 
 
@@ -1094,9 +1069,9 @@ async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: 
     period's single point, its patients the cases with a recorded answer
     there, and the cases without one are counted apart."""
     chart = value_chart(value)
-    metric_requests, _, metric_data_origins, metric_scope_labels = build_metric_requests(plan_chart=chart)
+    metric_requests, _, metric_data_origins, metric_scope_labels = build_metric_requests(plan_chart=chart, language=context.language)
     (batch,) = compile_chart_grouping(chart).batches
-    specs = _primary_specs(chart, batch, metric_requests, metric_data_origins, metric_scope_labels)
+    specs = _primary_specs(chart, batch, metric_requests, metric_data_origins, metric_scope_labels, context.language)
     request_failures: List[str] = []
     results = await _execute_specs_concurrent(
         specs=specs,
@@ -1113,7 +1088,7 @@ async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: 
         raise ValueError(f"A value's request returned {len(points)} points instead of one.")
     counted = [_known_and_unanswered(kpi.kpi1) for result in results for metric in (result.metrics_payload or {}).values() for kpi in metric.kpi_group if kpi.kpi1 is not None]
     start, end = value_period(value)
-    filters = format_filter_text(value.filters)
+    filters = format_filter_text(value.filters, context.language)
     return ValueResult(
         metric=ChartMetric(metric=value.metric, categories=list(value.categories or [])),
         statistic=value.measure.type,
@@ -1123,7 +1098,7 @@ async def _execute_value(value: ValueSpec, context: ExecutionContext, trace_id: 
         start_date=start,
         end_date=end,
         scope=specs[0].scope_label,
-        filters=filters if filters and filters != "all patients" else None,
+        filters=filters or None,
     )
 
 
@@ -1156,12 +1131,13 @@ async def _execute_request_spec(
         value_mode=spec.value_mode,
         category_views=spec.category_views,
         one_point_per_row=spec.one_point_per_row,
+        language=context.language,
     )
     request_failures.extend(failures)
     return RequestExecutionResult(spec=spec, series=series, metrics_payload=metrics_payload, failure=failures[0] if failures else None)
 
 
-def _quartile_series(results: List[RequestExecutionResult], value_mode: str) -> List[ChartSeries]:
+def _quartile_series(results: List[RequestExecutionResult], value_mode: str, language: str) -> List[ChartSeries]:
     """The first or third quartile of each row the box chart's requests
     returned, named and placed like its median."""
     series = [
@@ -1180,6 +1156,7 @@ def _quartile_series(results: List[RequestExecutionResult], value_mode: str) -> 
             value_mode=value_mode,
             category_views=result.spec.category_views,
             one_point_per_row=True,
+            language=language,
         )
     ]
     return merge_series_by_name(series)
@@ -1259,6 +1236,8 @@ async def execute_plan_async(
     summary_cb: Optional[SummaryCallback] = None,
     trace_id: Optional[str] = None,
     query_cb: Optional[QueryDebugCallback] = None,
+    *,
+    language: str,
 ) -> VisualizationResponse:
     """Async version that runs GraphQL requests concurrently.
 
@@ -1324,7 +1303,7 @@ async def execute_plan_async(
     _validate_statistical_tests_readiness(plan=plan, trace_id=trace_id_resolved)
 
     plan_charts = coalesce(plan.charts, [])
-    response.warnings.extend(_overlapping_options_notices(plan))
+    response.warnings.extend(_overlapping_options_notices(plan, language))
     for plan_chart in plan_charts:
         dropped_splits = _sanitize_chart_semantics_for_execution(plan_chart, trace_id=trace_id_resolved)
         if dropped_splits > 0:
@@ -1353,6 +1332,7 @@ async def execute_plan_async(
         progress_cb=progress_cb,
         log_graphql_query=_LOG_GRAPHQL_QUERY,
         query_cb=query_cb,
+        language=language,
     )
 
     for planChart in plan_charts:
@@ -1364,7 +1344,7 @@ async def execute_plan_async(
                 "metric_count": len(planChart.metrics),
             },
         )
-        metric_requests, derived_axes, metric_data_origins, metric_scope_labels = build_metric_requests(plan_chart=planChart)
+        metric_requests, derived_axes, metric_data_origins, metric_scope_labels = build_metric_requests(plan_chart=planChart, language=language)
 
         try:
             compiled_grouping = compile_chart_grouping(planChart)
@@ -1380,7 +1360,7 @@ async def execute_plan_async(
         for batch in compiled_grouping.batches:
             request_failures: List[str] = []
             request_warnings: List[Notice] = []
-            primary_specs = _primary_specs(planChart, batch, metric_requests, metric_data_origins, metric_scope_labels)
+            primary_specs = _primary_specs(planChart, batch, metric_requests, metric_data_origins, metric_scope_labels, language)
             total_requests = max(1, len(primary_specs))
             actual_queries += total_requests
 
@@ -1395,7 +1375,7 @@ async def execute_plan_async(
             )
             all_series = [item for result in request_results for item in result.series]
 
-            sampled_period_override = _sampled_period_from_specs(primary_specs)
+            sampled_period_override = _sampled_period_from_specs(primary_specs, language)
 
             # A scope that came back with no rows (a genuinely empty result, or a
             # GraphQL partial error such as an unsupported filter value on just
@@ -1407,19 +1387,19 @@ async def execute_plan_async(
             # A request that failed is named, whether or not its scope has data
             # from other requests; a scope without rows and without a failure
             # is empty.
-            failed_labels = sorted({_request_label(result.spec) for result in request_results if result.failure})
+            failed_labels = sorted({_request_label(result.spec, language) for result in request_results if result.failure})
             if failed_labels and all_series:
                 request_warnings.append(Notice(key="action.notes.not_loaded", params={"labels": ", ".join(failed_labels)}))
-            scopes_with_data = {_request_scope_label(result.spec) for result in request_results if result.series or result.failure}
+            scopes_with_data = {_request_scope_label(result.spec, language) for result in request_results if result.series or result.failure}
             empty_scope_labels = [
                 label
-                for label in (_request_scope_label(result.spec) for result in request_results if not result.series and not result.failure)
+                for label in (_request_scope_label(result.spec, language) for result in request_results if not result.series and not result.failure)
                 if label not in scopes_with_data
             ]
             if empty_scope_labels:
                 missing_labels = ", ".join(sorted(set(empty_scope_labels)))
                 request_warnings.append(Notice(key="action.notes.no_data", params={"labels": missing_labels}))
-            request_warnings.extend(_unanswered_notices(request_results))
+            request_warnings.extend(_unanswered_notices(request_results, language))
 
             for warning_msg in request_warnings:
                 if warning_msg not in response.warnings:
@@ -1493,7 +1473,8 @@ async def execute_plan_async(
                     histogram_original_bin_count=trim_result.histogram_original_bin_count,
                     histogram_original_bin_width=trim_result.histogram_original_bin_width,
                     apply_numeric_tail_trim=False,
-                    box_quartiles=(_quartile_series(request_results, "q1"), _quartile_series(request_results, "q3")) if _is_box(planChart) else None,
+                    box_quartiles=(_quartile_series(request_results, "q1", language), _quartile_series(request_results, "q3", language)) if _is_box(planChart) else None,
+                    language=language,
                 )
                 if name_in_title:
                     vis_chart.metadata.title = f"{vis_chart.metadata.title} — {chart_series[0].name}"
@@ -1505,7 +1486,7 @@ async def execute_plan_async(
         # Statistical tests issue backend requests outside chart batching; include
         # them in the summary count so stats-only plans are not reported as zero.
         actual_queries += len(plan.statistical_tests)
-        response.stats.extend(_dedupe_statistical_results(_execute_statistical_tests(plan=plan, user_sub=user_sub, job_id=job_id, trace_id=trace_id_resolved)))
+        response.stats.extend(_dedupe_statistical_results(_execute_statistical_tests(plan=plan, user_sub=user_sub, job_id=job_id, trace_id=trace_id_resolved, language=language)))
 
     for value in plan.values or []:
         response.values.append(await _execute_value(value, execution_context, trace_id_resolved))

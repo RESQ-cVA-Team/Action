@@ -54,6 +54,7 @@ class RequestRunnerStrictnessTests(unittest.TestCase):
                 user_sub="user-1",
                 trace_id="trace-1",
                 semaphore=asyncio.Semaphore(1),
+                language="en",
             )
         )
 
@@ -83,6 +84,7 @@ class RequestRunnerStrictnessTests(unittest.TestCase):
                     user_sub="user-1",
                     trace_id="trace-1",
                     semaphore=asyncio.Semaphore(1),
+                    language="en",
                 )
             )
 

@@ -47,6 +47,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
             include_metric_alias=True,
             group_by_field=None,
             add_time_period_labels=True,
+            language="en",
         )
 
         self.assertEqual(len(series), 1)
@@ -76,6 +77,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
             include_metric_alias=True,
             group_by_field=None,
             add_time_period_labels=True,
+            language="en",
         )
 
         x_values = [point.x for s in series for point in s.data]
@@ -97,6 +99,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
             include_metric_alias=True,
             group_by_field=None,
             add_time_period_labels=True,
+            language="en",
         )
 
         self.assertEqual(series[0].data[0].x, "2023-Q2")
@@ -116,6 +119,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
             include_metric_alias=True,
             group_by_field=None,
             add_time_period_labels=True,
+            language="en",
         )
 
         self.assertEqual(series[0].data[0].x, "2023")
@@ -138,6 +142,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
             include_metric_alias=True,
             group_by_field=None,
             add_time_period_labels=True,
+            language="en",
         )
 
         self.assertEqual(series[0].data[0].x, "2023-02-06")
@@ -162,6 +167,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
             include_metric_alias=True,
             group_by_field=None,
             add_time_period_labels=True,
+            language="en",
         )
 
         self.assertEqual(len(series), 1)
@@ -190,6 +196,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 include_metric_alias=True,
                 group_by_field=None,
                 add_time_period_labels=False,
+                language="en",
             )
 
         self.assertIn("missing d1", str(err.exception))
@@ -230,6 +237,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 include_metric_alias=True,
                 group_by_field="SEX",
                 add_time_period_labels=True,
+                language="en",
             )
 
         self.assertIn("case_count", str(err.exception))
@@ -267,6 +275,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
             group_by_field=None,
             add_time_period_labels=False,
             is_filter_grouped=True,
+            language="en",
         )
 
         self.assertEqual(len(series), 1)
@@ -295,6 +304,7 @@ class TimeGroupingMonthAxisTests(unittest.TestCase):
                 include_metric_alias=True,
                 group_by_field=None,
                 add_time_period_labels=False,
+                language="en",
             )
 
         self.assertIn("missing d1", str(err.exception))

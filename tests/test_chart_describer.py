@@ -18,7 +18,7 @@ def _line_chart():
         {"charts": [{"chart_type": "LINE", "metrics": [{"metric": "DTN"}], "semantics": {"intent": "TREND", "measure": {"type": "MEDIAN"}, "time": {"grain": "QUARTER"}}}]}
     )
     series = [ChartSeries(name="My Hospital", data=[ChartPoint(x="2026-Q1", y=42.5), ChartPoint(x="2026-Q2", y=57.25)])]
-    return build_chart_dto(plan_chart=plan.charts[0], dimensions=[], series=series, derived_axes=None)
+    return build_chart_dto(plan_chart=plan.charts[0], dimensions=[], series=series, derived_axes=None, language="en")
 
 
 class ChartMetadataTests(unittest.TestCase):

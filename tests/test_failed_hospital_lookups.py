@@ -96,7 +96,7 @@ class FailedHospitalLookupTests(unittest.TestCase):
             patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=_Client(_TIMEOUT)),
             self.assertRaises(plan_executor.VisualizationExecutionError) as err,
         ):
-            asyncio.run(plan_executor.execute_plan_async(plan=plan, user_sub="user", job_id="job", trace_id="t"))
+            asyncio.run(plan_executor.execute_plan_async(plan=plan, user_sub="user", job_id="job", trace_id="t", language="en"))
 
         payload = visualization_error_payload(err.exception, trace_id="t", language="cs")
         self.assertEqual(payload["message"], translate("action.errors.hospital_timeout", language="cs"))

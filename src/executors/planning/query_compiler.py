@@ -26,6 +26,7 @@ from src.domain.langchain.schema import (
     GroupByStrokeType,
     GroupByTime,
 )
+from src.executors.chart_text import chart_text, range_text
 from src.executors.planning.time_buckets import grain_buckets, iso_date, window_dates
 from src.shared.ssot_loader import get_boolean_label, get_sex_label, get_ssot_items, get_stroke_label
 from src.util.coalesce import coalesce
@@ -230,25 +231,27 @@ class Dimension:
             return list(self.spec.values) if self.spec.values else [True, False]
         return []
 
-    def label_for(self, cat: Any) -> str:
+    def label_for(self, cat: Any, language: str) -> str:
+        """A category's name in the user's language."""
         if isinstance(self.spec, GroupBySex):
             val = cat if isinstance(cat, SexType) else SexType(cat)
             raw = getattr(val, "value", str(val))
-            return get_sex_label(str(raw).upper())
+            return get_sex_label(str(raw).upper(), language)
         if isinstance(self.spec, GroupByStrokeType):
             val = cat if isinstance(cat, StrokeType) else StrokeType(cat)
             raw = getattr(val, "value", str(val))
-            return get_stroke_label(str(raw).upper())
+            return get_stroke_label(str(raw).upper(), language)
         if isinstance(self.spec, (GroupByAge, GroupByNIHSS)):
             return f"{cat.min}-{cat.max}"
         if isinstance(self.spec, GroupByBoolean):
-            return f"{get_boolean_label(self.spec.boolean_type)}: {'Yes' if cat else 'No'}"
+            answer = chart_text("label_yes" if cat else "label_no", language)
+            return f"{get_boolean_label(self.spec.boolean_type, language)}: {answer}"
         if isinstance(self.spec, GroupByCanonicalField):
             return self.spec.field
         if isinstance(self.spec, GroupByTime):
             try:
                 start, end = cat
-                return f"{start.isoformat()} to {end.isoformat()}"
+                return range_text(start.isoformat(), end.isoformat(), language)
             except Exception:
                 raise ValueError("Semantic time grouping produced an invalid time bucket label")
         return str(cat)

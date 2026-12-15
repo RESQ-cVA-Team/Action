@@ -24,6 +24,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
             dimensions=compiled.dimensions,
             series=[ChartSeries(name="DTN", data=[])],
             derived_axes=None,
+            language="en",
         )
 
         self.assertFalse(dto.smooth)
@@ -45,6 +46,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
             dimensions=compiled.dimensions,
             series=[ChartSeries(name="DTN", data=[])],
             derived_axes=None,
+            language="en",
         )
 
         self.assertTrue(dto.smooth)
@@ -81,6 +83,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                     )
                 ],
                 derived_axes=None,
+                language="en",
             )
 
         self.assertIn("Expected numeric chart value", str(err.exception))
@@ -110,6 +113,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                 )
             ],
             derived_axes=None,
+            language="en",
         )
 
         self.assertEqual(len(dto.data), 4)
@@ -143,6 +147,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                 )
             ],
             derived_axes=None,
+            language="en",
         )
 
         self.assertEqual(len(dto.data), 2)
@@ -174,6 +179,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                 )
             ],
             derived_axes=None,
+            language="en",
         )
 
         self.assertEqual(dto.data, [])
@@ -205,6 +211,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                 )
             ],
             derived_axes=None,
+            language="en",
         )
 
         self.assertEqual(dto.bin_count, 5)
@@ -236,6 +243,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                 )
             ],
             derived_axes=None,
+            language="en",
         )
 
         self.assertEqual([point.x for point in dto.series[0].data], [30, 40])
@@ -266,6 +274,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                 )
             ],
             derived_axes=None,
+            language="en",
         )
 
         self.assertEqual([bin_item.range_start for bin_item in dto.data], [30.0, 40.0, 50.0])
@@ -296,6 +305,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                 )
             ],
             derived_axes=None,
+            language="en",
         )
 
         self.assertEqual([point.x for point in dto.series[0].data], ["Male", "Female"])
@@ -321,6 +331,7 @@ class ChartBuilderSemanticsTests(unittest.TestCase):
                     )
                 ],
                 derived_axes=None,
+                language="en",
             )
 
         self.assertIn("Expected numeric chart value", str(err.exception))
