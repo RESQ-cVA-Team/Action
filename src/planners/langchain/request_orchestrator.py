@@ -1707,7 +1707,7 @@ _ADDING_UP_CHART_NOTICES = {
 }
 
 
-def _validate_options_added_up(plan: AnalysisPlan) -> Optional[VisualizationRequestOutcome]:
+def _validate_options_added_up(plan: AnalysisPlan, language: Optional[str]) -> Optional[VisualizationRequestOutcome]:
     """A pie or waterfall chart of several options a case can have together
     would add up shares that overlap: say why and offer a bar chart instead
     of drawing it."""
@@ -1715,7 +1715,7 @@ def _validate_options_added_up(plan: AnalysisPlan) -> Optional[VisualizationRequ
         key = _ADDING_UP_CHART_NOTICES.get(chart.chart_type)
         metrics = overlapping_options(chart.metrics) if key else []
         if metrics:
-            names = ", ".join(ssot_loader.get_metric_display_name(code) for code in metrics)
+            names = ", ".join(ssot_loader.get_metric_name(code, language) for code in metrics)
             return VisualizationRequestOutcome(
                 decision="clarify",
                 reason="overlapping_options_added_up",
@@ -2243,7 +2243,7 @@ def orchestrate_visualization_request(
                 logger.info("Returning statistical validation result")
                 return stats_validation
 
-            added_up = _validate_options_added_up(plan)
+            added_up = _validate_options_added_up(plan, language)
             if added_up is not None:
                 logger.info("Orchestrator clarify on the plan: %s", added_up.reason)
                 return added_up

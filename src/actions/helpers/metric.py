@@ -45,7 +45,7 @@ def pick_description(descriptions: Dict[str, str], language: str) -> str:
 
 
 def suggest_metrics(
-    metric_lookup: Dict[str, Dict[str, Any]], max_items: int = 5
+    metric_lookup: Dict[str, Dict[str, Any]], language: Optional[str], max_items: int = 5
 ) -> List[str]:
     seen: Dict[str, str] = {}
     for record in metric_lookup.values():
@@ -55,7 +55,7 @@ def suggest_metrics(
         code = canonical.upper()
         if code in seen:
             continue
-        label = ssot_loader.get_metric_display_name(code)
+        label = ssot_loader.get_metric_name(code, language)
         seen[code] = label
         if len(seen) >= max_items:
             break

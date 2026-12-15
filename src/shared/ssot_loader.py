@@ -547,7 +547,7 @@ def _metric_meta_cached() -> Dict[str, Dict[str, Any]]:
     return get_metric_metadata()
 
 
-def get_metric_name(metric_code: str, language: str) -> str:
+def get_metric_name(metric_code: str, language: Optional[str]) -> str:
     """The metric's first SSOT name in `language`, else in English, else its code."""
     code = (metric_code or "").upper()
     names = (_metric_meta_cached().get(code) or {}).get("names") or {}
