@@ -3,12 +3,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from typing import Any, Callable, Dict, List, Optional, cast
+import re
+from typing import Any, Callable, Dict, List, Optional, Set, cast
 
 from src.domain.dto.charts.types import ChartSeries
 from src.domain.dto.response import Notice
-from src.domain.graphql.request import GraphQLQueryRequest
-from src.domain.graphql.response import Metric
+from src.domain.graphql.request import SCOPE_GROUP_NAME, GraphQLQueryRequest
+from src.domain.graphql.response import Metric, MetricsQueryResponse
 from src.executors.graphql.client import GraphQLProxyClient, GraphQLProxyError
 from src.executors.mapping.series_mapper import map_metrics_payload_to_series
 from src.executors.planning.request_plan import CategoryView
@@ -33,6 +34,20 @@ def _is_stats_only_request(
         return False
     typed_metrics = cast(List[Any], metrics)
     return all(not bool(getattr(metric, "include_distribution", False)) and not bool(getattr(metric, "include_labels", False)) for metric in typed_metrics)
+
+
+# "Custom groups contain providers without permission (no data sharing). Invalid groups: scope (25, 26, ...)"
+_NOT_SHARING = re.compile(r"no data sharing.*?\b" + re.escape(SCOPE_GROUP_NAME) + r" \(([\d,\s]+)\)", re.IGNORECASE | re.DOTALL)
+
+
+def _providers_not_sharing(resp: MetricsQueryResponse, req: GraphQLQueryRequest) -> Set[int]:
+    """The request's providers the API refused because they don't share their data."""
+    named: Set[int] = set()
+    for error in resp.errors or []:
+        match = _NOT_SHARING.search(str(error.get("message") or ""))
+        if match:
+            named.update(int(token) for token in re.findall(r"\d+", match.group(1)))
+    return named & set(req.data_origin.provider_id or []) if named else set()
 
 
 def _runner_log_context(
@@ -81,13 +96,18 @@ async def run_graphql_request(
     category_views: Optional[Dict[str, CategoryView]] = None,
     one_point_per_row: bool = False,
 ) -> tuple[List[ChartSeries], Optional[MetricsPayload]]:
-    trace_label = trace_id
     request_label = scope_label or " | ".join([part for part in label_parts if part]) or "(none)"
-    async with semaphore:
-        query_str = req.to_graphql_string()
+
+    def _append_warning(key: str, **params: Any) -> None:
+        notice = Notice(key=key, params={name: str(value) for name, value in params.items()})
+        if request_warnings is not None and notice not in request_warnings:
+            request_warnings.append(notice)
+
+    async def _send(request: GraphQLQueryRequest) -> tuple[Optional[MetricsQueryResponse], str]:
+        query_str = request.to_graphql_string()
         q_hash = hashlib.sha256(query_str.encode("utf-8")).hexdigest()[:12]
         with log_context(
-            trace_id=trace_label,
+            trace_id=trace_id,
             graphql_group_by=group_by_field or "-",
             graphql_hash=q_hash,
             request_label=request_label,
@@ -161,27 +181,52 @@ async def run_graphql_request(
                         failure_reason=request_failures[-1],
                     ),
                 )
+                return None, q_hash
+
+        if resp is None:
+            request_failures.append("upstream_error")
+            logger.error(
+                "[plan_executor] GraphQL returned empty response",
+                extra=_runner_log_context(
+                    event="request_runner.graphql_response_empty",
+                    outcome="failure",
+                    request_label=request_label,
+                    query_hash=q_hash,
+                    group_by_field=group_by_field,
+                    failure_reason="upstream_error",
+                ),
+            )
+        return resp, q_hash
+
+    async with semaphore:
+        resp, q_hash = await _send(req)
+        refused = _providers_not_sharing(resp, req) if resp is not None else set()
+        if refused:
+            providers = req.data_origin.provider_id or []
+            kept = [provider for provider in providers if provider not in refused]
+            logger.warning(
+                "[plan_executor] Providers not sharing their data left out (%s of %s)",
+                len(refused),
+                len(providers),
+                extra=_runner_log_context(
+                    event="request_runner.providers_not_sharing",
+                    outcome="degraded" if kept or req.data_origin.provider_group_id else "failure",
+                    request_label=request_label,
+                    query_hash=q_hash,
+                    group_by_field=group_by_field,
+                    left_out=len(refused),
+                    total=len(providers),
+                ),
+            )
+            if not kept and not req.data_origin.provider_group_id:
+                request_failures.append("not_shared")
                 return [], None
-
+            req = req.model_copy(update={"data_origin": req.data_origin.model_copy(update={"provider_id": kept or None})})
+            resp, q_hash = await _send(req)
+            if resp is not None:
+                _append_warning("action.notes.hospitals_not_sharing", left_out=len(refused), total=len(providers))
     if resp is None:
-        request_failures.append("upstream_error")
-        logger.error(
-            "[plan_executor] GraphQL returned empty response",
-            extra=_runner_log_context(
-                event="request_runner.graphql_response_empty",
-                outcome="failure",
-                request_label=request_label,
-                query_hash=q_hash,
-                group_by_field=group_by_field,
-                failure_reason="upstream_error",
-            ),
-        )
         return [], None
-
-    def _append_warning(key: str, **params: Any) -> None:
-        notice = Notice(key=key, params={name: str(value) for name, value in params.items()})
-        if request_warnings is not None and notice not in request_warnings:
-            request_warnings.append(notice)
 
     metrics_payload = None
     if (x := resp) and (x := x.data) and (x := x.get_metrics) and (x := x.metrics):

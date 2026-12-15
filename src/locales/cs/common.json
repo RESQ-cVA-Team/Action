@@ -36,6 +36,7 @@
       "hospital_timeout": "Datová služba při vyhledávání nemocnic neodpověděla včas. Zkuste to prosím znovu.",
       "hospital_service_unavailable": "Kvůli vyhledání nemocnic se mi nepodařilo spojit s datovou službou. Zkuste to prosím za chvíli.",
       "hospital_generic": "Datová služba při vyhledávání nemocnic vrátila chybu ({cause}). Zkuste to prosím později.",
+      "no_hospital_shares_data": "Žádná z požadovaných nemocnic nesdílí svá data, takže není co zobrazit. Zeptejte se raději na svou nemocnici nebo na konkrétní nemocnici.",
       "hospital_action_generic": "Chyba při výpisu nemocnic."
     },
     "hospitals": {
@@ -95,6 +96,7 @@
       "request_rejected": "Datová služba požadavek pro {label} odmítla, proto chybí.",
       "parts_left_out": "Část dat pro {label} nebylo možné použít: chybí {omitted} z {total} částí.",
       "service_errors": "Datová služba u {label} ohlásila chyby, část dat proto může chybět.",
+      "hospitals_not_sharing": "Nemocnice, které nesdílejí svá data ({left_out} z {total}), jsou vynechány.",
       "no_usable_data": "Pro {label} nepřišla žádná použitelná data.",
       "unanswered": "{metric}, {scope}: {unanswered} z {total} případů nemá zaznamenanou odpověď, a proto nejsou započítány.",
       "options_overlap": "{metric}: jeden případ může mít více možností, proto se nesčítají a jejich podíly dohromady nedávají 100 %."
