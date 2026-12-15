@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, NamedTuple, Optional, cast
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, cast
 
 from src.domain.dto.response import Notice
 from src.domain.langchain import schema as S
@@ -15,108 +17,74 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_SCOPE_TYPE = (env_util.get_env("EXECUTOR_DEFAULT_ORIGIN_SCOPE", default="mine") or "mine").strip().lower()
 _FAIL_OPEN = env_util.env_flag("EXECUTOR_ORIGIN_SCOPE_FAIL_OPEN", default=False)
-_MAX_PROVIDER_IDS_RAW = env_util.get_env("EXECUTOR_ORIGIN_SCOPE_MAX_PROVIDER_IDS", default="500") or "500"
-
-
-def _parse_max_provider_ids(raw: str) -> int:
-    try:
-        return max(1, int(raw))
-    except Exception:
-        return 500
-
-
-_MAX_PROVIDER_IDS = _parse_max_provider_ids(_MAX_PROVIDER_IDS_RAW)
-
-_PROVIDER_CACHE_TTL_SECONDS_RAW = (
-    env_util.get_env("EXECUTOR_PROVIDER_CACHE_TTL_SECONDS", default="300") or "300"
-)
+_PROVIDER_CACHE_TTL_SECONDS_RAW = env_util.get_env("EXECUTOR_PROVIDER_CACHE_TTL_SECONDS", default="3600") or "3600"
 
 
 def _parse_provider_cache_ttl_seconds(raw: str) -> int:
     try:
         return max(0, int(raw))
     except Exception:
-        return 300
+        return 3600
 
 
-_PROVIDER_CACHE_TTL_SECONDS = _parse_provider_cache_ttl_seconds(
-    _PROVIDER_CACHE_TTL_SECONDS_RAW
-)
+_PROVIDER_CACHE_TTL_SECONDS = _parse_provider_cache_ttl_seconds(_PROVIDER_CACHE_TTL_SECONDS_RAW)
 _MAX_PROVIDER_CACHE_ENTRIES = 64
 _PROVIDER_LIST_CACHE: Dict[tuple[str, str, str], tuple[float, List[Dict[str, Any]]]] = {}
+_PROVIDER_CACHE_LOCK = threading.Lock()
+
+# The largest page the analytics centre serves; later pages are fetched in parallel.
+_PAGE_SIZE = 500
+_PAGE_WORKERS = 4
+# The only provider fields read here; the rest of each record would only grow the cache.
+_PROVIDER_KEYS = ("id", "country", *PROVIDER_NAME_KEYS)
 
 
-def _provider_cache_key(
-    *,
+def _provider_cache_key(cache_type: str, user_sub: str, country_code: Optional[str]) -> tuple[str, str, str]:
+    # Live chat senders look like "<keycloak sub>:thread:<id>"; the lists
+    # depend on the person, not the thread, so key on the person.
+    return (cache_type, (user_sub or "").strip().split(":thread:", 1)[0], (country_code or "").strip().upper())
+
+
+def _cached_list(
     cache_type: str,
     user_sub: str,
     country_code: Optional[str],
-) -> tuple[str, str, str]:
-    # Live chat senders look like "<keycloak sub>:thread:<id>"; the provider
-    # list depends on the person, not the thread, so key on the person.
-    return (
-        cache_type,
-        (user_sub or "").strip().split(":thread:", 1)[0],
-        (country_code or "").strip().upper(),
-    )
+    load: Callable[[], List[Dict[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """A listing from the cache, or loaded and kept for the cache TTL. A failed load is not kept."""
+    key = _provider_cache_key(cache_type, user_sub, country_code)
+    now = time.monotonic()
+    with _PROVIDER_CACHE_LOCK:
+        cached = _PROVIDER_LIST_CACHE.get(key)
+        if cached is not None and now - cached[0] <= _PROVIDER_CACHE_TTL_SECONDS:
+            return list(cached[1])
+
+    try:
+        records = load()
+    except AnalyticsCenterError as exc:
+        raise _lookup_error(exc) from exc
+
+    if _PROVIDER_CACHE_TTL_SECONDS > 0:
+        with _PROVIDER_CACHE_LOCK:
+            _PROVIDER_LIST_CACHE[key] = (time.monotonic(), records)
+            if len(_PROVIDER_LIST_CACHE) > _MAX_PROVIDER_CACHE_ENTRIES:
+                oldest = min(_PROVIDER_LIST_CACHE, key=lambda k: _PROVIDER_LIST_CACHE[k][0])
+                del _PROVIDER_LIST_CACHE[oldest]
+    return list(records)
 
 
-def _provider_cache_get(
-    *,
-    cache_type: str,
-    user_sub: str,
-    country_code: Optional[str],
-) -> Optional[List[Dict[str, Any]]]:
-    if _PROVIDER_CACHE_TTL_SECONDS <= 0:
-        return None
-
-    key = _provider_cache_key(
-        cache_type=cache_type,
-        user_sub=user_sub,
-        country_code=country_code,
-    )
-    cached = _PROVIDER_LIST_CACHE.get(key)
-    if cached is None:
-        return None
-
-    cached_at, payload = cached
-    if time.monotonic() - cached_at > float(_PROVIDER_CACHE_TTL_SECONDS):
-        _PROVIDER_LIST_CACHE.pop(key, None)
-        return None
-
-    # Return a shallow copy so callers cannot mutate cached state.
-    return list(payload)
-
-
-def _provider_cache_set(
-    *,
-    cache_type: str,
-    user_sub: str,
-    country_code: Optional[str],
-    providers: List[Dict[str, Any]],
-) -> None:
-    if _PROVIDER_CACHE_TTL_SECONDS <= 0:
-        return
-
-    key = _provider_cache_key(
-        cache_type=cache_type,
-        user_sub=user_sub,
-        country_code=country_code,
-    )
-    _PROVIDER_LIST_CACHE[key] = (time.monotonic(), list(providers))
-
-    if len(_PROVIDER_LIST_CACHE) <= _MAX_PROVIDER_CACHE_ENTRIES:
-        return
-
-    # Drop the oldest cache entry.
-    oldest_key: Optional[tuple[str, str, str]] = None
-    oldest_ts = float("inf")
-    for candidate_key, (cached_at, _) in _PROVIDER_LIST_CACHE.items():
-        if cached_at < oldest_ts:
-            oldest_ts = cached_at
-            oldest_key = candidate_key
-    if oldest_key is not None:
-        _PROVIDER_LIST_CACHE.pop(oldest_key, None)
+def _list_all(fetch: Callable[[int], Optional[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Every record of a paged listing; the first page gives the count."""
+    first = fetch(0)
+    records: List[Dict[str, Any]] = list((first or {}).get("results") or [])
+    count = (first or {}).get("count")
+    page_size = len(records)
+    if not page_size or not isinstance(count, int) or count <= page_size:
+        return records
+    with ThreadPoolExecutor(max_workers=_PAGE_WORKERS) as pool:
+        for page in pool.map(fetch, range(page_size, count, page_size)):
+            records.extend((page or {}).get("results") or [])
+    return records
 
 
 def _origin_scope_log_context(
@@ -245,170 +213,28 @@ def _country_code(country_input: str, user_sub: str, job_id: Optional[str], trac
         raise _lookup_error(exc) from exc
 
 
-def _list_accessible_providers(user_sub: str, job_id: Optional[str], trace_id: str, country_code: Optional[str] = None) -> List[Dict[str, Any]]:
-    cached = _provider_cache_get(
-        cache_type="accessible",
-        user_sub=user_sub,
-        country_code=country_code,
-    )
-    if cached is not None:
-        return cached[:_MAX_PROVIDER_IDS]
-
+def list_accessible_providers(user_sub: str, job_id: Optional[str], trace_id: str, country_code: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Every provider the user can see, optionally only those in one country."""
     client = get_analytics_center_client()
-    out: List[Dict[str, Any]] = []
-    offset = 0
-    limit = 200
 
-    while len(out) < _MAX_PROVIDER_IDS:
-        try:
-            page = client.list_providers(
+    def fetch(offset: int) -> Optional[Dict[str, Any]]:
+        return cast(
+            Optional[Dict[str, Any]],
+            client.list_providers(
                 user_sub=user_sub,
                 job_id=job_id,
                 trace_id=trace_id,
                 country_code=country_code,
-                limit=limit,
+                limit=_PAGE_SIZE,
                 offset=offset,
                 raise_on_error=True,
-            )
-        except AnalyticsCenterError as exc:
-            raise _lookup_error(exc) from exc
-
-        if not page:
-            break
-
-        results_any = page.get("results", [])
-        providers: List[Dict[str, Any]] = list(results_any)
-
-        if not providers:
-            break
-
-        out.extend(providers)
-        total_any = page.get("count")
-        total = total_any if isinstance(total_any, int) and total_any >= 0 else None
-        offset += len(providers)
-
-        if total is not None and offset >= total:
-            break
-
-    trimmed = out[:_MAX_PROVIDER_IDS]
-    _provider_cache_set(
-        cache_type="accessible",
-        user_sub=user_sub,
-        country_code=country_code,
-        providers=trimmed,
-    )
-    return trimmed
-
-
-def _list_all_providers_catalog(user_sub: str, job_id: Optional[str], trace_id: str, country_code: Optional[str] = None) -> List[Dict[str, Any]]:
-    cached = _provider_cache_get(
-        cache_type="catalog",
-        user_sub=user_sub,
-        country_code=country_code,
-    )
-    if cached is not None:
-        return cached[:_MAX_PROVIDER_IDS]
-    # Same endpoint, same parameters as the accessible list (no user filter is
-    # applied on either), so a list fetched for one serves the other too.
-    accessible = _provider_cache_get(
-        cache_type="accessible",
-        user_sub=user_sub,
-        country_code=country_code,
-    )
-    if accessible is not None:
-        _provider_cache_set(
-            cache_type="catalog",
-            user_sub=user_sub,
-            country_code=country_code,
-            providers=accessible,
+            ),
         )
-        return accessible[:_MAX_PROVIDER_IDS]
 
-    client = get_analytics_center_client()
-    out: List[Dict[str, Any]] = []
-    offset = 0
-    limit = 200
+    def load() -> List[Dict[str, Any]]:
+        return [{key: provider[key] for key in _PROVIDER_KEYS if key in provider} for provider in _list_all(fetch)]
 
-    while len(out) < _MAX_PROVIDER_IDS:
-        try:
-            page = client.list_providers(
-                user_sub=user_sub,
-                job_id=job_id,
-                trace_id=trace_id,
-                country_code=country_code,
-                limit=limit,
-                offset=offset,
-                raise_on_error=True,
-            )
-        except AnalyticsCenterError as exc:
-            raise _lookup_error(exc) from exc
-
-        if not page:
-            break
-
-        results_any = page.get("results", [])
-        providers: List[Dict[str, Any]] = list(results_any)
-        if not providers:
-            break
-
-        out.extend(providers)
-        total_any = page.get("count")
-        total = total_any if isinstance(total_any, int) and total_any >= 0 else None
-        offset += len(providers)
-
-        if total is not None and offset >= total:
-            break
-
-    trimmed = out[:_MAX_PROVIDER_IDS]
-    _provider_cache_set(
-        cache_type="catalog",
-        user_sub=user_sub,
-        country_code=country_code,
-        providers=trimmed,
-    )
-    return trimmed
-
-
-def _search_accessible_providers_by_name(
-    requested_names: List[str],
-    user_sub: str,
-    job_id: Optional[str],
-    trace_id: str,
-    country_code: Optional[str] = None,
-) -> List[Dict[str, Any]]:
-    """Match requested names against the accessible-provider list.
-
-    The list comes from _list_accessible_providers, so one scan per user
-    (cached for the provider cache TTL) serves every later name lookup. The
-    previous private paging loop never cached, and a name that matched
-    nothing paged through every provider on every request before the
-    catalog fallback paged through them all again.
-    """
-    logger.info(
-        "[origin_scope_resolver] searching accessible providers by name",
-        extra={
-            "trace_id": trace_id,
-            "requested_names": requested_names,
-            "country_code": country_code or "-",
-        },
-    )
-    providers = _list_accessible_providers(
-        user_sub=user_sub,
-        job_id=job_id,
-        trace_id=trace_id,
-        country_code=country_code,
-    )
-    matched: List[Dict[str, Any]] = []
-    seen_ids: set[int] = set()
-    for requested in requested_names:
-        exact, candidates = match_by_name(providers, requested, PROVIDER_NAME_KEYS)
-        for provider in exact + candidates:
-            provider_id = _provider_id(provider)
-            if provider_id is None or provider_id in seen_ids:
-                continue
-            matched.append(provider)
-            seen_ids.add(provider_id)
-    return matched
+    return _cached_list("providers", user_sub, country_code, load)
 
 
 def _requested_provider_names(value: Any) -> List[str]:
@@ -444,43 +270,17 @@ def _format_name_list(names: List[str], max_items: int = 5) -> str:
     return ", ".join(quoted[:-1]) + f", and {quoted[-1]}"
 
 
-def _list_accessible_provider_groups(user_sub: str, job_id: Optional[str], trace_id: str, country_code: Optional[str] = None) -> List[Dict[str, Any]]:
+def _list_accessible_provider_groups(user_sub: str, job_id: Optional[str], trace_id: str) -> List[Dict[str, Any]]:
+    """Every provider group the user can see."""
     client = get_analytics_center_client()
-    out: List[Dict[str, Any]] = []
-    offset = 0
-    limit = 200
 
-    while len(out) < _MAX_PROVIDER_IDS:
-        try:
-            page = client.list_provider_groups(
-                user_sub=user_sub,
-                job_id=job_id,
-                trace_id=trace_id,
-                country=country_code,
-                limit=limit,
-                offset=offset,
-                raise_on_error=True,
-            )
-        except AnalyticsCenterError as exc:
-            raise _lookup_error(exc) from exc
-        if not page:
-            break
+    def fetch(offset: int) -> Optional[Dict[str, Any]]:
+        return cast(
+            Optional[Dict[str, Any]],
+            client.list_provider_groups(user_sub=user_sub, job_id=job_id, trace_id=trace_id, limit=_PAGE_SIZE, offset=offset, raise_on_error=True),
+        )
 
-        results_any = page.get("results", [])
-        groups: List[Dict[str, Any]] = list(results_any)
-
-        if not groups:
-            break
-
-        out.extend(groups)
-        total_any = page.get("count")
-        total = total_any if isinstance(total_any, int) and total_any >= 0 else None
-        offset += len(groups)
-
-        if total is not None and offset >= total:
-            break
-
-    return out[:_MAX_PROVIDER_IDS]
+    return _cached_list("groups", user_sub, None, lambda: _list_all(fetch))
 
 
 def _current_scope(user_sub: str, job_id: Optional[str], trace_id: str) -> Optional[S.DataOriginSpec]:
@@ -515,7 +315,7 @@ def resolve_mine_scope(user_sub: str, job_id: Optional[str], trace_id: str) -> S
     current = _current_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
     if current is not None:
         return current
-    providers = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+    providers = list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
     hospital_names = sorted({name for name in (_provider_name(provider) for provider in providers) if name})
     if not hospital_names:
         raise OriginScopeResolutionError(
@@ -540,36 +340,10 @@ def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], tra
             clarification_type="provider_name",
         )
 
-    providers = _search_accessible_providers_by_name(
-        requested_names=requested_names,
-        user_sub=user_sub,
-        job_id=job_id,
-        trace_id=trace_id,
-    )
-    if not providers:
-        # If we can still find the hospital in the global catalog, surface a
-        # clear access-related message instead of a generic load failure.
-        catalog = _list_all_providers_catalog(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
-        inaccessible_names: List[str] = []
-        for requested in requested_names:
-            if match_by_name(catalog, requested, PROVIDER_NAME_KEYS)[0]:
-                inaccessible_names.append(requested)
-        if inaccessible_names:
-            listed = _format_name_list(inaccessible_names)
-            raise OriginScopeResolutionError(
-                f"You do not currently have access to {listed}.",
-                clarification_type="provider_name",
-            )
-        raise OriginScopeResolutionError(
-            f"I found no hospital named {_format_name_list(requested_names)}.",
-            clarification_type="provider_name",
-        )
-
+    providers = list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
     provider_ids: List[int] = []
     official_names: List[str] = []
-    inaccessible_names = []
     unknown_names: List[str] = []
-    catalog: Optional[List[Dict[str, Any]]] = None
 
     for requested in requested_names:
         matches, candidates = match_by_name(providers, requested, PROVIDER_NAME_KEYS)
@@ -580,12 +354,7 @@ def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], tra
                 clarification_options=[_provider_name(item) for item in candidates[:5]],
             )
         if not matches:
-            if catalog is None:
-                catalog = _list_all_providers_catalog(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
-            if match_by_name(catalog, requested, PROVIDER_NAME_KEYS)[0]:
-                inaccessible_names.append(requested)
-            else:
-                unknown_names.append(requested)
+            unknown_names.append(requested)
             continue
 
         if len(matches) > 1:
@@ -606,25 +375,9 @@ def _resolve_provider_name(value: Any, user_sub: str, job_id: Optional[str], tra
             provider_ids.append(provider_id)
             official_names.append(_provider_name(matches[0]))
 
-    if inaccessible_names:
-        options = [_provider_name(item) for item in providers[:5] if _provider_name(item)]
-        listed = _format_name_list(inaccessible_names)
-        raise OriginScopeResolutionError(
-            f"You do not currently have access to {listed}.",
-            clarification_type="provider_name",
-            clarification_options=options,
-        )
-
     if unknown_names:
-        listed = _format_name_list(unknown_names)
         raise OriginScopeResolutionError(
-            f"I could not match {listed} to an accessible provider.",
-            clarification_type="provider_name",
-        )
-
-    if not provider_ids:
-        raise OriginScopeResolutionError(
-            "I could not match the requested hospitals to accessible providers.",
+            f"I found no hospital named {_format_name_list(unknown_names)}.",
             clarification_type="provider_name",
         )
 
@@ -699,7 +452,7 @@ def _resolve_country_scope(value: Any, country_code: Optional[str], user_sub: st
             clarification_type="country_code",
         )
 
-    providers = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id, country_code=resolved_country)
+    providers = list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id, country_code=resolved_country)
     provider_ids: List[int] = []
     for provider in providers:
         provider_id = _provider_id(provider)
@@ -710,7 +463,7 @@ def _resolve_country_scope(value: Any, country_code: Optional[str], user_sub: st
         # Try to surface which countries the user does have access to
         accessible_countries: List[str] = []
         try:
-            all_providers = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+            all_providers = list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
             seen: set[str] = set()
             for provider in all_providers:
                 country = _provider_country_code(provider)
@@ -738,7 +491,7 @@ def _resolve_country_scope(value: Any, country_code: Optional[str], user_sub: st
 def _infer_country_code_from_data_origin(data_origin: S.DataOriginSpec, user_sub: str, job_id: Optional[str], trace_id: str) -> Optional[str]:
     provider_ids = list(cast(Optional[List[int]], getattr(data_origin, "provider_id", None)) or [])
     if provider_ids:
-        providers = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+        providers = list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
         by_id: Dict[int, Dict[str, Any]] = {}
         for provider in providers:
             pid = _provider_id(provider)
@@ -814,7 +567,7 @@ def _resolve_scope(
         # as-is with no check that the caller can actually see that
         # provider -- any id the planner produced, from any source, granted
         # that provider's data outright.
-        accessible = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+        accessible = list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
         accessible_ids = {pid for pid in (_provider_id(p) for p in accessible) if pid is not None}
         if provider_id not in accessible_ids:
             raise OriginScopeResolutionError(
@@ -866,7 +619,7 @@ def _resolve_scope(
         ))
 
     if scope_type == "all_accessible":
-        providers = _list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+        providers = list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
         provider_ids: List[int] = []
         for provider in providers:
             provider_id = _provider_id(provider)
