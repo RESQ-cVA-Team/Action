@@ -71,6 +71,7 @@
       "prompt_stroke_type": "Nepodařilo se mi přiřadit tento typ mrtvice. Zadejte platný typ mrtvice nebo krok přeskočte.",
       "prompt_sex": "Nepodařilo se mi přiřadit tuto hodnotu pohlaví. Zadejte platnou hodnotu nebo krok přeskočte.",
       "prompt_group_by": "Nepodařilo se mi přiřadit toto seskupení. Zadejte platné pole pro seskupení nebo krok přeskočte.",
+      "group_by_hospital": "Graf v průvodci zobrazuje jeden zvolený rozsah nemocnic, a proto ho nelze seskupit podle nemocnice. Chcete-li nemocnice porovnat, popište graf jednou zprávou a uveďte každou nemocnici. Zvolte jiné seskupení nebo krok přeskočte.",
       "prompt_chart_type": "Nepodařilo se mi přiřadit tento typ grafu. Zadejte platný typ grafu nebo krok přeskočte."
     },
     "summary": {

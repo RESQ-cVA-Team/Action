@@ -31,6 +31,12 @@ SKIP_TOKENS = {
     "let's skip that step",
 }
 
+# Age and NIHSS bands of a guided chart, each [min, max).
+GUIDED_BUCKETS = {
+    "AGE": [(0, 50), (50, 65), (65, 80), (80, 120)],
+    "NIHSS": [(0, 1), (1, 5), (5, 16), (16, 21), (21, 43)],
+}
+
 
 def _guided_scope_log_context(
     *,
@@ -247,6 +253,23 @@ def validate_optional_catalog_slot(
     return {slot_name: None}
 
 
+def validate_group_by_slot(slot_value: Any, dispatcher: DispatcherLike, tracker: TrackerLike) -> Dict[str, Any]:
+    language = resolve_language_from_tracker(tracker)
+    result = validate_optional_catalog_slot(
+        slot_name="group_by",
+        slot_value=slot_value,
+        dispatcher=dispatcher,
+        tracker=tracker,
+        filename="GroupByType.yml",
+        prompt=translate("action.guided.prompt_group_by", language=language),
+    )
+    # A guided chart has one scope, chosen in its own step.
+    if result["group_by"] == "HOSPITAL":
+        _utter_invalid(dispatcher, translate("action.guided.group_by_hospital", language=language))
+        return {"group_by": None}
+    return result
+
+
 def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, tracker: TrackerLike) -> Dict[str, Any]:
     language = resolve_language_from_tracker(tracker)
     user_sub = tracker.sender_id
@@ -402,22 +425,15 @@ def _semantic_grouping(group_by_value: Optional[str]) -> tuple[Optional[S.TimeSe
         return None, None
 
     token = group_by_value.strip().upper()
-    if token in {"DAY", "WEEK", "MONTH", "QUARTER", "YEAR"}:
+    if token in S.TIME_INTERVALS:
         return S.TimeSemanticsSpec(grain=token), None
 
-    if token == "SEX":
-        return None, [S.SplitSpec(kind="SEX")]
-
-    if token == "STROKE_TYPE":
-        return None, [S.SplitSpec(kind="STROKE_TYPE")]
-
-    if token == "AGE":
-        return None, [S.SplitSpec(kind="AGE")]
-
-    if token == "ADMISSION_NIHSS":
-        return None, [S.SplitSpec(kind="NIHSS")]
-
-    return None, [S.SplitSpec(kind="CANONICAL", field=token)]
+    kind = S.split_kind_for_group_by(token)
+    if kind in GUIDED_BUCKETS:
+        buckets = [S.Bucket(min=low, max=high) for low, high in GUIDED_BUCKETS[kind]]
+        return None, [S.SplitSpec(kind=kind, buckets=buckets)]
+    field = token if kind in {"BOOLEAN", "CANONICAL"} else None
+    return None, [S.SplitSpec(kind=kind, field=field)]
 
 
 def build_guided_plan(slots: Dict[str, Any], user_sub: str, trace_id: Optional[str] = None) -> S.AnalysisPlan:
