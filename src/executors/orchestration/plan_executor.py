@@ -1214,15 +1214,14 @@ async def _execute_specs_concurrent(
         for spec in specs
     ]
 
-    results: List[RequestExecutionResult] = []
     completed = 0
     for task in asyncio.as_completed(tasks):
-        result = await task
-        results.append(result)
+        await task
         completed += 1
         _emit_progress(context, completed=completed, total=total_requests, prefix=progress_prefix)
 
-    return results
+    # In the specs' order, which is the order of their categories and scopes.
+    return [task.result() for task in tasks]
 
 
 async def _execute_specs_sequential(
