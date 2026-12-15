@@ -7,7 +7,8 @@ import socket
 from typing import Any, Dict, List, Optional, Protocol, cast
 from uuid import uuid4
 
-from src.actions.i18n import resolve_language_from_tracker, translate
+from src.actions.i18n import resolve_language_from_tracker
+from src.shared.i18n import translate
 from src.actions.ssot_lookup import resolve_catalog_candidates, resolve_metric_candidates
 from src.domain.langchain import schema as S
 from src.executors.analytics_center.client import get_analytics_center_client

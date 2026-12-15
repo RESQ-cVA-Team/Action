@@ -4,7 +4,7 @@ from typing import Any, Dict, List
 from unittest.mock import patch
 
 from src.actions.error_messages import friendly_hospital_error, visualization_error_payload
-from src.actions.i18n import translate
+from src.shared.i18n import translate
 from src.domain.langchain import schema as S
 from src.executors.analytics_center.client import AnalyticsCenterError, lookup_failure_notice
 from src.executors.orchestration import plan_executor

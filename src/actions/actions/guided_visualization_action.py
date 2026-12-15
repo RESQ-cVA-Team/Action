@@ -27,7 +27,8 @@ from src.actions.helpers.visualization import (
     pretty_print_graphql_query,
     plan_payload,
 )
-from src.actions.i18n import resolve_language_from_tracker, translate
+from src.actions.i18n import resolve_language_from_tracker
+from src.shared.i18n import translate
 from src.executors import execute_plan_async
 from src.planners.langchain.chart_describer import describe_charts
 from src.util import env as env_util

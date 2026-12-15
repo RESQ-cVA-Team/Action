@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from src.actions import guided_visualization_validation as gv
 from src.actions.actions import visualization_action as va
-from src.actions.i18n import translate
+from src.shared.i18n import translate
 from src.actions.long_action.long_action_context import LongActionContext
 from src.domain.langchain import schema as S
 from src.executors.planning import origin_scope_resolver

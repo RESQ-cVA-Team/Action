@@ -1,4 +1,4 @@
-from src.actions.i18n import translate
+from src.shared.i18n import translate
 from src.executors.analytics_center.client import AnalyticsCenterError, lookup_failure_notice
 from src.executors.orchestration.plan_executor import VisualizationExecutionError
 

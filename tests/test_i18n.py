@@ -16,8 +16,9 @@ def load_module(module_name: str, relative_path: str):
 
 
 i18n = load_module("action_i18n_under_test", "src/actions/i18n.py")
-DEFAULT_LANGUAGE = i18n.DEFAULT_LANGUAGE
-normalize_language_code = i18n.normalize_language_code
+shared_i18n = load_module("shared_i18n_under_test", "src/shared/i18n.py")
+DEFAULT_LANGUAGE = shared_i18n.DEFAULT_LANGUAGE
+normalize_language_code = shared_i18n.normalize_language_code
 resolve_language = i18n.resolve_language
 resolve_language_from_tracker = i18n.resolve_language_from_tracker
 
@@ -55,9 +56,9 @@ class I18nTests(unittest.TestCase):
         def placeholders(text: str) -> set:
             return {field for _, field, _, _ in string.Formatter().parse(text) if field}
 
-        english = flat(i18n._load_catalog("en"))
-        for language in i18n.SUPPORTED_LANGUAGES:
-            catalog = flat(i18n._load_catalog(language))
+        english = flat(shared_i18n._load_catalog("en"))
+        for language in shared_i18n.SUPPORTED_LANGUAGES:
+            catalog = flat(shared_i18n._load_catalog(language))
             self.assertEqual(sorted(set(english) ^ set(catalog)), [], language)
             for key, text in english.items():
                 self.assertTrue(catalog[key].strip(), f"{language} {key}")

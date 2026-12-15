@@ -16,7 +16,7 @@ from typing import (
     runtime_checkable,
 )
 
-from src.actions.i18n import translate
+from src.shared.i18n import translate
 from src.domain.dto.response import Notice
 from src.domain.langchain.schema import AnalysisPlan
 from src.shared.ssot_loader import get_metric_text_lookup, normalize_metric_text_key, resolve_chart_type, resolve_sex, resolve_stroke_type

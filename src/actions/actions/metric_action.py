@@ -1,7 +1,7 @@
 from typing import Any, Dict, List, Optional, Protocol, cast
 
 from src.actions.helpers.metric import pick_description, suggest_metrics
-from src.actions.i18n import translate
+from src.shared.i18n import translate
 from src.shared import ssot_loader
 
 _METRIC_TEXT_LOOKUP = ssot_loader.get_metric_text_lookup()
