@@ -55,11 +55,12 @@ class GuidedHospitalScopeJobIdTests(unittest.TestCase):
         env = patch.dict(os.environ, {"CALLBACK_BASE_URL": "http://webapp:3000"})
         env.start()
         self.addCleanup(env.stop)
+        origin_scope_resolver._PROVIDER_LIST_CACHE.clear()
 
 
     def test_named_hospital_lookup_carries_the_job_id(self) -> None:
         client = _Client()
-        with patch.object(gv, "get_analytics_center_client", return_value=client):
+        with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=client):
             result = gv.validate_guided_hospital_scope(
                 slot_value="Army Alhama de Murcia Hospital",
                 dispatcher=_Dispatcher(),

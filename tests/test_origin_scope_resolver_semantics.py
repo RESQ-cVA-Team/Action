@@ -6,6 +6,9 @@ from src.executors.planning import origin_scope_resolver
 
 
 class OriginScopeResolverSemanticsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        origin_scope_resolver._PROVIDER_LIST_CACHE.clear()
+
     def test_a_scope_that_names_its_own_hospitals_takes_no_value(self) -> None:
         for scope_type in ("mine", "all_accessible"):
             with self.assertRaisesRegex(ValueError, "takes no value"):
@@ -52,7 +55,7 @@ class OriginScopeResolverSemanticsTests(unittest.TestCase):
                 }
 
         with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=FakeClient()):
-            providers = origin_scope_resolver._list_accessible_providers(
+            providers = origin_scope_resolver.list_accessible_providers(
                 user_sub="0a709c3b-2c71-4c5b-85d6-66454da5c9d7:thread:4",
                 job_id="job-1",
                 trace_id="trace-1",
@@ -159,34 +162,6 @@ class OriginScopeResolverSemanticsTests(unittest.TestCase):
 
         self.assertEqual(resolved.data_origin.provider_group_id if resolved.data_origin else None, [42])
 
-    def test_search_accessible_providers_by_name_stops_after_exact_match(self) -> None:
-        calls = []
-
-        class FakeClient:
-            def list_providers(self, **kwargs):
-                calls.append(kwargs)
-                return {
-                    "results": [
-                        {
-                            "id": 1853,
-                            "nameEnglish": "Army Alhama de Murcia Hospital",
-                        }
-                    ],
-                    "count": 1,
-                }
-
-        with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=FakeClient()):
-            providers = origin_scope_resolver._search_accessible_providers_by_name(
-                requested_names=["Army Alhama de Murcia Hospital"],
-                user_sub="user-1",
-                job_id="job-1",
-                trace_id="trace-2",
-            )
-
-        self.assertEqual(len(providers), 1)
-        self.assertEqual(providers[0]["id"], 1853)
-        self.assertEqual(len(calls), 1)
-
 
 class ProviderNameSearchCachingTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -209,33 +184,31 @@ class ProviderNameSearchCachingTests(unittest.TestCase):
 
         return FakeClient()
 
-    def test_name_that_matches_nothing_scans_once_and_is_cached(self) -> None:
-        # Live: a hallucinated name paged through every provider, then the
-        # catalog fallback paged through them all again, and the whole
-        # resolution hit the 25s origin-scope timeout.
-        calls = []
-        with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=self._client(calls)):
-            first = origin_scope_resolver._search_accessible_providers_by_name(requested_names=["first hospital"], user_sub="user-1", job_id="job-1", trace_id="t")
-            catalog = origin_scope_resolver._list_all_providers_catalog(user_sub="user-1", job_id="job-1", trace_id="t")
-            second = origin_scope_resolver._search_accessible_providers_by_name(requested_names=["My Hospital"], user_sub="user-1", job_id="job-1", trace_id="t")
+    def _resolve(self, client, name: str, user_sub: str = "user-1"):
+        scope = S.OriginScopeSpec(scopeType="provider_name", value=name)
+        with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=client):
+            return origin_scope_resolver._resolve_scope(scope=scope, user_sub=user_sub, job_id="job-1", trace_id="t")
 
-        self.assertEqual(first, [])
-        self.assertEqual(len(catalog), 2)
-        self.assertEqual([p["id"] for p in second], [279])
+    def test_name_that_matches_nothing_lists_once_and_is_cached(self) -> None:
+        calls = []
+        client = self._client(calls)
+        with self.assertRaises(origin_scope_resolver.OriginScopeResolutionError):
+            self._resolve(client, "first hospital")
+        self.assertEqual(self._resolve(client, "My Hospital").data_origin.provider_id, [279])
         self.assertEqual(len(calls), 1)
 
     def test_cache_is_shared_across_chat_threads_of_the_same_user(self) -> None:
         calls = []
-        with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=self._client(calls)):
-            origin_scope_resolver._search_accessible_providers_by_name(requested_names=["My Hospital"], user_sub="0a709c3b-2c71-4c5b-85d6-66454da5c9d7:thread:4", job_id="job-1", trace_id="t")
-            origin_scope_resolver._search_accessible_providers_by_name(requested_names=["My Hospital"], user_sub="0a709c3b-2c71-4c5b-85d6-66454da5c9d7:thread:9", job_id="job-2", trace_id="t")
+        client = self._client(calls)
+        self._resolve(client, "My Hospital", user_sub="0a709c3b-2c71-4c5b-85d6-66454da5c9d7:thread:4")
+        self._resolve(client, "My Hospital", user_sub="0a709c3b-2c71-4c5b-85d6-66454da5c9d7:thread:9")
         self.assertEqual(len(calls), 1)
 
     def test_cache_is_per_user(self) -> None:
         calls = []
-        with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=self._client(calls)):
-            origin_scope_resolver._search_accessible_providers_by_name(requested_names=["My Hospital"], user_sub="user-1", job_id="job-1", trace_id="t")
-            origin_scope_resolver._search_accessible_providers_by_name(requested_names=["My Hospital"], user_sub="user-2", job_id="job-1", trace_id="t")
+        client = self._client(calls)
+        self._resolve(client, "My Hospital", user_sub="user-1")
+        self._resolve(client, "My Hospital", user_sub="user-2")
         self.assertEqual(len(calls), 2)
 
 

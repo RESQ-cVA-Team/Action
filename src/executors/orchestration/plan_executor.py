@@ -98,7 +98,7 @@ graphql_target = env_util.require_any_env("RASA_PROXY_GRAPHQL_TARGET")
 _graphql_timeout_raw = env_util.get_env("EXECUTOR_GRAPHQL_TIMEOUT_SECONDS", default="30") or "30"
 _graphql_timeout_seconds = _parse_timeout_env("EXECUTOR_GRAPHQL_TIMEOUT_SECONDS", _graphql_timeout_raw, 5)
 
-_origin_scope_timeout_raw = env_util.get_env("EXECUTOR_ORIGIN_SCOPE_TIMEOUT_SECONDS", default="25") or "25"
+_origin_scope_timeout_raw = env_util.get_env("EXECUTOR_ORIGIN_SCOPE_TIMEOUT_SECONDS", default="60") or "60"
 _ORIGIN_SCOPE_TIMEOUT_SECONDS = _parse_timeout_env("EXECUTOR_ORIGIN_SCOPE_TIMEOUT_SECONDS", _origin_scope_timeout_raw, 5)
 
 client = GraphQLProxyClient(

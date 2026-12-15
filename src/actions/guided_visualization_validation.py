@@ -12,7 +12,7 @@ from src.shared.i18n import translate
 from src.actions.ssot_lookup import resolve_catalog_candidates, resolve_metric_candidates
 from src.domain.langchain import schema as S
 from src.executors.analytics_center.client import get_analytics_center_client
-from src.executors.planning.origin_scope_resolver import OriginScopeResolutionError, resolve_mine_scope
+from src.executors.planning.origin_scope_resolver import OriginScopeResolutionError, list_accessible_providers, resolve_mine_scope
 from src.shared.ssot_loader import resolve_scope
 from src.util.logging_utils import log_context
 from src.util.names import PROVIDER_NAME_KEYS, match_by_name, names
@@ -147,7 +147,7 @@ def _mine_scope(user_sub: str, trace_id: str, job_id: Optional[str]) -> str:
 
 
 def _utter_scope_error(dispatcher: DispatcherLike, exc: OriginScopeResolutionError, language: str) -> None:
-    """Why the user's own hospital is unknown, with a button per hospital offered that fills the scope with it."""
+    """Why the hospital scope could not be resolved, with a button per hospital offered that fills the scope with it."""
     text = translate(exc.notice.key, language=language, params=exc.notice.params) if exc.notice is not None else exc.message
     buttons = [
         {"title": name, "payload": "/provide_guided_hospital_scope" + json.dumps({"hospital_name": name}, ensure_ascii=False)}
@@ -252,7 +252,6 @@ def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, 
     user_sub = tracker.sender_id
     trace_id = _trace_id_from_tracker(tracker) or uuid4().hex
     job_id = _job_id_from_tracker(tracker)
-    client = get_analytics_center_client()
     entities = _latest_entities(tracker)
     with log_context(trace_id=trace_id, sender_id=tracker.sender_id, user_sub=user_sub, validator="guided_hospital_scope"):
         scope_ref_any = entities.get("hospital_scope_reference")
@@ -286,20 +285,18 @@ def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, 
 
         country_any = entities.get("country_code") or entities.get("countryCode") or entities.get("country")
         if isinstance(country_any, str) and country_any.strip():
-            resolved = client.resolve_country_code(user_sub=user_sub, job_id=job_id, country_input=country_any.strip(), trace_id=trace_id, raise_on_error=False)
+            resolved = get_analytics_center_client().resolve_country_code(user_sub=user_sub, job_id=job_id, country_input=country_any.strip(), trace_id=trace_id, raise_on_error=False)
             if resolved:
                 return {"guided_hospital_scope": _json_scope("country_code", resolved, label=resolved)}
 
         hospital_any = entities.get("hospital_name") or entities.get("hospital") or entities.get("provider") or slot_value
         if isinstance(hospital_any, str) and hospital_any.strip() and resolve_scope(hospital_any) != "ALL":
-            page = client.list_providers(user_sub=user_sub, job_id=job_id, limit=200, offset=0, trace_id=trace_id, raise_on_error=False)
-            providers_any: Any = page.get("results", []) if isinstance(page, dict) else []
-            providers_list: List[Dict[str, Any]] = []
-            if isinstance(providers_any, list):
-                for provider_any in cast(List[Any], providers_any):
-                    if isinstance(provider_any, dict):
-                        providers_list.append(cast(Dict[str, Any], provider_any))
-            matches, candidates = match_by_name(providers_list, hospital_any, PROVIDER_NAME_KEYS)
+            try:
+                providers = list_accessible_providers(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+            except OriginScopeResolutionError as exc:
+                _utter_scope_error(dispatcher, exc, language)
+                return {"guided_hospital_scope": None}
+            matches, candidates = match_by_name(providers, hospital_any, PROVIDER_NAME_KEYS)
             if candidates:
                 listed = ", ".join(_provider_name(item) for item in candidates[:5])
                 _utter_invalid(dispatcher, translate("action.guided.hospital_name_candidates", language=language, params={"name": hospital_any.strip(), "candidates": listed}))
@@ -364,82 +361,6 @@ def parse_guided_scope(scope_raw: Any, trace_id: Optional[str] = None) -> Option
                 ),
             )
             return None
-    return None
-
-
-def resolve_scope_to_data_origin(scope: Dict[str, Any], user_sub: str, trace_id: str, job_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    scope_type = str(scope.get("scope_type") or "").strip().lower()
-    value = scope.get("value")
-    client = get_analytics_center_client()
-
-    if scope_type == "provider_id":
-        if isinstance(value, int):
-            return {"providerId": [value]}
-        if isinstance(value, str) and value.strip().isdigit():
-            return {"providerId": [int(value.strip())]}
-        return None
-
-    if scope_type == "group_id":
-        if isinstance(value, int):
-            return {"providerGroupId": [value]}
-        if isinstance(value, str) and value.strip().isdigit():
-            return {"providerGroupId": [int(value.strip())]}
-        return None
-
-    if scope_type == "country_code":
-        if not isinstance(value, str) or not value.strip():
-            return None
-        country_code = value.strip().upper()
-        provider_ids: List[int] = []
-        offset = 0
-        limit = 200
-        while True:
-            page = client.list_providers(
-                user_sub=user_sub,
-                job_id=job_id,
-                limit=limit,
-                offset=offset,
-                country_code=country_code,
-                trace_id=trace_id,
-                raise_on_error=False,
-            )
-            if not page:
-                break
-            providers_any: Any = page.get("results", [])
-            providers_list: List[Dict[str, Any]] = []
-            if isinstance(providers_any, list):
-                for provider_any in cast(List[Any], providers_any):
-                    if isinstance(provider_any, dict):
-                        providers_list.append(cast(Dict[str, Any], provider_any))
-            for provider_any in providers_list:
-                provider_id = _extract_provider_id(provider_any)
-                if provider_id is not None:
-                    provider_ids.append(provider_id)
-            returned = len(providers_list)
-            total = page.get("count")
-            offset += returned
-            if returned == 0 or offset >= total:
-                break
-        provider_ids = sorted(set(provider_ids))
-        return {"providerId": provider_ids} if provider_ids else None
-
-    if scope_type == "all":
-        return None
-
-    if scope_type == "hospital_name" and isinstance(value, str) and value.strip():
-        page = client.list_providers(user_sub=user_sub, job_id=job_id, limit=200, offset=0, trace_id=trace_id, raise_on_error=False)
-        providers_any: Any = page.get("results", []) if isinstance(page, dict) else []
-        providers_list: List[Dict[str, Any]] = []
-        if isinstance(providers_any, list):
-            for provider_any in cast(List[Any], providers_any):
-                if isinstance(provider_any, dict):
-                    providers_list.append(cast(Dict[str, Any], provider_any))
-        for provider in match_by_name(providers_list, value, PROVIDER_NAME_KEYS)[0]:
-            provider_id = _extract_provider_id(provider)
-            if provider_id is not None:
-                return {"providerId": [provider_id]}
-        return None
-
     return None
 
 
