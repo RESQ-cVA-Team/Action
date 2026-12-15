@@ -32,26 +32,6 @@ SKIP_TOKENS = {
 }
 
 
-def _guided_scope_log_context(
-    *,
-    trace_id: Optional[str],
-    event: str,
-    operation: str,
-    **fields: Any,
-) -> Dict[str, Dict[str, Any]]:
-    context: Dict[str, Any] = {
-        "trace_id": trace_id or "-",
-        "event": event,
-        "operation": operation,
-        "outcome": "degraded",
-    }
-    for key, value in fields.items():
-        if value is None:
-            continue
-        context[key] = value
-    return {"log_context": context}
-
-
 class DispatcherLike(Protocol):
     def utter_message(self, text: Optional[str] = None, **kwargs: Any) -> None: ...
 
@@ -140,10 +120,8 @@ def _job_id_from_tracker(tracker: TrackerLike) -> Optional[str]:
 
 def _mine_scope(user_sub: str, trace_id: str, job_id: Optional[str]) -> str:
     """The user's own hospital as a guided scope; raises OriginScopeResolutionError saying why it is unknown."""
-    origin = resolve_mine_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
-    if origin.provider_id:
-        return _json_scope("provider_id", origin.provider_id[0])
-    return _json_scope("group_id", cast(List[int], origin.provider_group_id)[0])
+    resolve_mine_scope(user_sub=user_sub, job_id=job_id, trace_id=trace_id)
+    return _json_scope(S.OriginScopeSpec(scopeType="mine"))
 
 
 def _utter_scope_error(dispatcher: DispatcherLike, exc: OriginScopeResolutionError, language: str) -> None:
@@ -156,11 +134,8 @@ def _utter_scope_error(dispatcher: DispatcherLike, exc: OriginScopeResolutionErr
     dispatcher.utter_message(text=text, buttons=buttons)
 
 
-def _json_scope(scope_type: str, value: Any, label: Optional[str] = None) -> str:
-    payload: Dict[str, Any] = {"scope_type": scope_type, "value": value}
-    if isinstance(label, str) and label.strip():
-        payload["label"] = label.strip()
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+def _json_scope(scope: S.OriginScopeSpec) -> str:
+    return scope.model_dump_json(exclude_none=True)
 
 
 def _utter_invalid(dispatcher: DispatcherLike, message: str) -> None:
@@ -260,9 +235,7 @@ def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, 
             if scope_ref_resolved == "ALL":
                 return {
                     "guided_hospital_scope": _json_scope(
-                        "all",
-                        "all",
-                        label=translate("action.guided.all_hospitals_label", language=language),
+                        S.OriginScopeSpec(scopeType="all_accessible", label=translate("action.guided.all_hospitals_label", language=language))
                     )
                 }
             if scope_ref_resolved == "MINE":
@@ -287,7 +260,7 @@ def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, 
         if isinstance(country_any, str) and country_any.strip():
             resolved = get_analytics_center_client().resolve_country_code(user_sub=user_sub, job_id=job_id, country_input=country_any.strip(), trace_id=trace_id, raise_on_error=False)
             if resolved:
-                return {"guided_hospital_scope": _json_scope("country_code", resolved, label=resolved)}
+                return {"guided_hospital_scope": _json_scope(S.OriginScopeSpec(scopeType="country_code", value=resolved, label=resolved))}
 
         hospital_any = entities.get("hospital_name") or entities.get("hospital") or entities.get("provider") or slot_value
         if isinstance(hospital_any, str) and hospital_any.strip() and resolve_scope(hospital_any) != "ALL":
@@ -306,26 +279,24 @@ def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, 
                 provider_id = _extract_provider_id(provider)
                 label = _provider_name(provider)
                 if provider_id is not None:
-                    return {"guided_hospital_scope": _json_scope("provider_id", provider_id, label=label)}
-                return {"guided_hospital_scope": _json_scope("hospital_name", label or hospital_any.strip(), label=label or hospital_any.strip())}
+                    return {"guided_hospital_scope": _json_scope(S.OriginScopeSpec(scopeType="provider_id", value=provider_id, label=label))}
+                return {"guided_hospital_scope": _json_scope(S.OriginScopeSpec(scopeType="provider_name", value=label or hospital_any.strip(), label=label or hospital_any.strip()))}
             if len(matches) > 1:
                 _utter_invalid(dispatcher, translate("action.guided.hospital_name_ambiguous", language=language))
                 return {"guided_hospital_scope": None}
 
         group_any = entities.get("group_id") or entities.get("group") or slot_value
         if isinstance(group_any, int):
-            return {"guided_hospital_scope": _json_scope("group_id", group_any, label=str(group_any))}
+            return {"guided_hospital_scope": _json_scope(S.OriginScopeSpec(scopeType="provider_group_id", value=group_any, label=str(group_any)))}
         if isinstance(group_any, str) and group_any.strip().isdigit():
-            return {"guided_hospital_scope": _json_scope("group_id", int(group_any.strip()), label=group_any.strip())}
+            return {"guided_hospital_scope": _json_scope(S.OriginScopeSpec(scopeType="provider_group_id", value=int(group_any.strip()), label=group_any.strip()))}
 
         raw_source = scope_ref_any if scope_ref_any is not None else slot_value
         raw = raw_source if isinstance(raw_source, str) else str(raw_source or "")
         if resolve_scope(raw) == "ALL":
             return {
                 "guided_hospital_scope": _json_scope(
-                    "all",
-                    "all",
-                    label=translate("action.guided.all_hospitals_label", language=language),
+                    S.OriginScopeSpec(scopeType="all_accessible", label=translate("action.guided.all_hospitals_label", language=language))
                 )
             }
 
@@ -340,28 +311,13 @@ def validate_guided_hospital_scope(slot_value: Any, dispatcher: DispatcherLike, 
         return {"guided_hospital_scope": None}
 
 
-def parse_guided_scope(scope_raw: Any, trace_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    if isinstance(scope_raw, dict):
-        return cast(Dict[str, Any], scope_raw)
-    if isinstance(scope_raw, str) and scope_raw.strip():
-        try:
-            parsed = json.loads(scope_raw)
-            if isinstance(parsed, dict):
-                return cast(Dict[str, Any], parsed)
-        except Exception:
-            logger.debug(
-                "Failed to parse guided scope JSON; falling back to None",
-                exc_info=True,
-                extra=_guided_scope_log_context(
-                    trace_id=trace_id,
-                    event="actions.guided.scope_parse_failed",
-                    operation="parse_guided_scope",
-                    raw_scope_type=type(scope_raw).__name__,
-                    raw_scope_length=len(scope_raw),
-                ),
-            )
-            return None
-    return None
+def parse_guided_scope(scope_raw: Any) -> Optional[S.OriginScopeSpec]:
+    """The scope the hospital step validated and stored."""
+    if scope_raw is None:
+        return None
+    if isinstance(scope_raw, str):
+        return S.OriginScopeSpec.model_validate_json(scope_raw)
+    return S.OriginScopeSpec.model_validate(scope_raw)
 
 
 def _optional_slot_value(slots: Dict[str, Any], name: str) -> Optional[str]:
@@ -426,7 +382,7 @@ def build_guided_plan(slots: Dict[str, Any], user_sub: str, trace_id: Optional[s
     group_by = _optional_slot_value(slots, "group_by")
     stroke_type = _optional_slot_value(slots, "stroke_type")
     sex = _optional_slot_value(slots, "sex")
-    guided_scope = parse_guided_scope(slots.get("guided_hospital_scope"), trace_id=trace_id)
+    metric_origin_scope = parse_guided_scope(slots.get("guided_hospital_scope"))
 
     filters: List[S.FilterNode] = []
     if isinstance(stroke_type, str) and stroke_type.strip():
@@ -447,25 +403,6 @@ def build_guided_plan(slots: Dict[str, Any], user_sub: str, trace_id: Optional[s
         time=semantics_time,
         splits=semantics_splits,
     )
-
-    metric_origin_scope: Optional[S.OriginScopeSpec] = None
-    if isinstance(guided_scope, dict) and guided_scope:
-        try:
-            metric_origin_scope = S.OriginScopeSpec.model_validate(guided_scope)
-        except Exception:
-            logger.debug(
-                "Failed to validate guided origin scope; falling back to None",
-                exc_info=True,
-                extra=_guided_scope_log_context(
-                    trace_id=trace_id,
-                    event="actions.guided.scope_validation_failed",
-                    operation="build_guided_plan",
-                    raw_scope_keys=sorted(str(key) for key in guided_scope.keys()),
-                    scope_type=guided_scope.get("scope_type"),
-                    scope_value=guided_scope.get("value"),
-                ),
-            )
-            metric_origin_scope = None
 
     return S.AnalysisPlan(
         charts=[
