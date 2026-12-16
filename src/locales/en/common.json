@@ -26,6 +26,7 @@
       "next_metric_button_clear": "Show {metric} (clear filters)",
       "next_metric_payload_clear": "Update visualization to use {metric} with no filters",
       "grouping_unavailable": "I can't group a chart by \"{names}\". Available groupings: sex, stroke type, age, NIHSS, EMS prenotification, first contact place, IVT department, INR mode, thrombolysis, thrombectomy, medication before onset, or a period such as quarter.",
+      "sex_not_selectable": "I can't pick out patients whose sex isn't recorded: the data service can't select them. To see how many there are, ask for a chart of \"{metric}\".",
       "pie_of_overlapping_options": "{metric}: a case can have several options, so their shares overlap and can add up to more than 100 %. A pie chart would show them as parts of one whole, which they aren't. A bar chart shows each option's share of the cases.",
       "waterfall_of_overlapping_options": "{metric}: a case can have several options, so their shares overlap and can add up to more than 100 %. A waterfall chart would add them up into one total, counting those cases more than once. A bar chart shows each option's share of the cases.",
       "show_as_bar_chart": "Show as a bar chart"
@@ -71,6 +72,7 @@
       "all_hospitals_label": "All hospitals",
       "prompt_stroke_type": "I couldn't match that stroke type. Please enter a valid stroke type or skip.",
       "prompt_sex": "I couldn't match that sex value. Please enter a valid value or skip.",
+      "sex_not_selectable": "The data service can't select patients whose sex isn't recorded. Choose another sex or skip.",
       "prompt_group_by": "I couldn't match that grouping. Please enter a valid grouping field or skip.",
       "group_by_hospital": "A guided chart shows the one hospital scope you chose, so it can't be grouped by hospital. To compare hospitals, describe the chart in one message and name each hospital. Choose another grouping or skip.",
       "prompt_chart_type": "I couldn't match that chart type. Please enter a valid chart type or skip."
@@ -100,6 +102,7 @@
       "hospitals_not_sharing": "Hospitals that don't share their data ({left_out} of {total}) are left out.",
       "no_usable_data": "No usable data came back for {label}.",
       "unanswered": "{metric}, {scope}: {unanswered} of {total} cases have no recorded answer and are not counted.",
+      "sex_not_recorded": "The chart shows men and women. Patients whose sex isn't recorded are not in it: the data service can't select them. To see how many there are, ask for a chart of \"{metric}\".",
       "outside_range": "{metric}, {scope}: {outside} of {total} cases lie outside {range} and are not shown.",
       "options_overlap": "{metric}: a case can have several options, so they are not counted together and their shares don't add up to 100 %."
     },

@@ -166,7 +166,7 @@ class Dimension:
 
     def categories(self) -> Sequence[Any]:
         if isinstance(self.spec, GroupBySex):
-            return list(self.spec.categories or list(SexType))
+            return list(self.spec.categories or [SexType("MALE"), SexType("FEMALE")])
         if isinstance(self.spec, GroupByStrokeType):
             return list(self.spec.categories or list(StrokeType))
         if isinstance(self.spec, GroupByTime):

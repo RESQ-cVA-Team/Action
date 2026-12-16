@@ -29,6 +29,7 @@ from src.actions.helpers.visualization import (
     plan_payload,
 )
 from src.actions.i18n import resolve_language_from_tracker
+from src.domain.langchain.schema import UNSELECTABLE_SEX
 from src.shared.i18n import translate
 from src.executors import execute_plan_async
 from src.planners.langchain.chart_describer import describe_charts
@@ -274,7 +275,7 @@ class ValidateGuidedVisualizationForm(FormValidationAction):  # pyright: ignore
         if is_skip_signal(slot_value=slot_value, tracker=tracker):
             return {"sex": SKIP_SENTINEL}
         language = resolve_language_from_tracker(tracker)
-        return validate_optional_catalog_slot(
+        result = validate_optional_catalog_slot(
             slot_name="sex",
             slot_value=slot_value,
             dispatcher=dispatcher,
@@ -282,6 +283,10 @@ class ValidateGuidedVisualizationForm(FormValidationAction):  # pyright: ignore
             filename="SexType.yml",
             prompt=translate("action.guided.prompt_sex", language=language),
         )
+        if result["sex"] == UNSELECTABLE_SEX:
+            dispatcher.utter_message(text=translate("action.guided.sex_not_selectable", language=language))
+            return {"sex": None}
+        return result
 
     def validate_group_by(
         self,

@@ -29,10 +29,7 @@
             {
               "kind": "SEX",
               "field": null,
-              "categories": [
-                "MALE",
-                "FEMALE"
-              ],
+              "categories": null,
               "buckets": null
             }
           ],

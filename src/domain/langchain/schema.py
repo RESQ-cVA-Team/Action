@@ -289,10 +289,10 @@ class GroupBySex(HashableBaseModel):
     Grouping by patient sex.
 
     Attributes:
-        categories: List of sex categories to group by (must be in SexType). None = all.
+        categories: List of sex categories to group by (must be in SexType). None = men and women.
     """
 
-    categories: Optional[List[str]] = Field(default=None, description="List of sex categories to group by. None = all.")
+    categories: Optional[List[str]] = Field(default=None, description="List of sex categories to group by. None = men and women.")
 
     @field_validator("categories")
     def validate_categories(cls, v: Optional[List[str]]) -> Optional[List[str]]:
@@ -610,6 +610,10 @@ class TimeSemanticsSpec(BaseModel):
         return v_norm
 
 
+# The data API has the sex UNKNOWN, but every query that selects it fails.
+UNSELECTABLE_SEX = "UNKNOWN"
+
+
 class SplitSpec(BaseModel):
     """Semantic split/cohort instruction for analysis.
 
@@ -664,6 +668,11 @@ class SplitSpec(BaseModel):
                     raise ValueError("Each split.buckets entry requires min < max.")
         elif self.buckets is not None and not self.buckets:
             self.buckets = None
+        if self.kind == "SEX" and self.categories:
+            self.categories = [category.strip().upper() for category in self.categories]
+            selectable = _enum_allowed_values(SexType) - {UNSELECTABLE_SEX}
+            if not selectable.issuperset(self.categories):
+                raise ValueError(f"A split by sex has the categories {', '.join(sorted(selectable))}: give the ones the user names, or leave categories out.")
         return self
 
 
@@ -671,6 +680,21 @@ def unavailable_groupings(plan: "AnalysisPlan") -> List[str]:
     """The groupings a plan's charts name that no split offers, in the user's words."""
     splits = [split for chart in plan.charts or [] if chart.semantics for split in chart.semantics.splits or []]
     return list(dict.fromkeys(split.field for split in splits if split.field and split.kind in SPLIT_FIELDS and split.field not in SPLIT_FIELDS[split.kind]))
+
+
+def _filter_leaves(node: Any) -> List[Any]:
+    if isinstance(node, (AndFilter, OrFilter)):
+        return [leaf for child in (node.and_ if isinstance(node, AndFilter) else node.or_) for leaf in _filter_leaves(child)]
+    if isinstance(node, NotFilter):
+        return _filter_leaves(node.not_)
+    return [] if node is None else [node]
+
+
+def selects_unrecorded_sex(plan: "AnalysisPlan") -> bool:
+    """Whether a plan filters on patients whose sex isn't recorded."""
+    tests = plan.statistical_tests or []
+    filtered = [*(plan.charts or []), *(plan.values or []), *tests, *(cohort for test in tests for cohort in test.metrics)]
+    return any(isinstance(leaf, SexFilter) and leaf.value == UNSELECTABLE_SEX for entry in filtered for leaf in _filter_leaves(entry.filters))
 
 
 class AxisSemanticsSpec(BaseModel):
