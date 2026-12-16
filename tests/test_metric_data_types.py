@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 from src.planners.langchain.examples import get_few_shot_examples
-from src.planners.langchain.metric_data_types import metric_data_types, metric_options
+from src.planners.langchain.metric_data_types import metric_data_types, metric_data_types_json, metric_options
 from src.shared.ssot_loader import get_metric_data_type
 
 _EXAMPLES_DIR = Path(__file__).resolve().parents[1] / "src" / "planners" / "langchain" / "fewshot_examples"
@@ -25,6 +25,11 @@ def test_codes_that_are_not_metrics_are_left_out() -> None:
     assert get_metric_data_type("NOT_A_METRIC") is None
 
 
+def test_the_planner_reads_the_measure_of_an_enum_metric_beside_its_type() -> None:
+    shown = json.loads(metric_data_types_json("", {"metric": ["DTN", "SEX"]}))
+    assert shown == {"DTN": {"type": "Numeric"}, "SEX": {"type": "Enum", "measure": "RATE, or COUNT when the user asks for numbers of cases"}}
+
+
 def test_options_are_listed_for_enum_metrics_other_than_yes_no() -> None:
     options = metric_options("", {"metric": ["SEX", "DTN", "AA_STROKE_UNIT"]})
     assert options == {"SEX": {"male": "male", "female": "female", "unknown_other": "unknown or other"}}
@@ -33,7 +38,7 @@ def test_options_are_listed_for_enum_metrics_other_than_yes_no() -> None:
 def test_few_shot_examples_show_the_data_types_and_options() -> None:
     sex = next(ex for ex in get_few_shot_examples() if ex["name"] == "sex_distribution_bar")
     assert sex["user"].endswith(
-        'METRIC_DATA_TYPES(JSON):\n{"SEX": "Enum"}\n\nMETRIC_OPTIONS(JSON):\n{"SEX": {"male": "male", "female": "female", "unknown_other": "unknown or other"}}\n\nMULTIPLE_CHOICE(JSON):\n[]\n\nOPTIONS_NAMED(JSON):\n{}\n\nSCOPES_NAMED(JSON):\n[]'
+        'METRIC_DATA_TYPES(JSON):\n{"SEX": {"type": "Enum", "measure": "RATE, or COUNT when the user asks for numbers of cases"}}\n\nMETRIC_OPTIONS(JSON):\n{"SEX": {"male": "male", "female": "female", "unknown_other": "unknown or other"}}\n\nMULTIPLE_CHOICE(JSON):\n[]\n\nOPTIONS_NAMED(JSON):\n{}\n\nSCOPES_NAMED(JSON):\n[]'
     )
 
 
