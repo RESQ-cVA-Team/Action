@@ -821,7 +821,7 @@ class MetricSpec(BaseModel):
         "(CT imaging: ct, ct_cta, ct_cta_perfusion). None shows every option on its own.",
     )
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     @field_validator("metric")
     def validate_metric_type(cls, v: str) -> str:
@@ -906,6 +906,13 @@ class NumericResolutionSpec(BaseModel):
     bucketing: Optional[NumericBucketingSpec] = None
 
 
+# How a chart compares groups of patients, for the planner whose plan filtered on them.
+COMPARE_PATIENT_GROUPS = (
+    "To compare groups of patients in a chart, list the metric once, without a filter on the groups, and set semantics.splits to one split of them, "
+    'such as {"kind": "SEX", "categories": ["MALE", "FEMALE"]} or {"kind": "STROKE_TYPE", "categories": [...]}.'
+)
+
+
 class ChartSpec(BaseModel):
     """
     Specification for a chart to be generated.
@@ -928,6 +935,12 @@ class ChartSpec(BaseModel):
     @field_validator("filters", mode="before")
     def normalize_filters(cls, v: Any) -> Any:
         return _normalize_filter_node(v)
+
+    @field_validator("metrics", mode="before")
+    def validate_metrics_take_no_filters(cls, v: Any) -> Any:
+        if isinstance(v, list) and any(isinstance(entry, dict) and entry.get("filters") for entry in v):
+            raise ValueError(f"A chart's metric entry takes no filters. {COMPARE_PATIENT_GROUPS}")
+        return v
 
     @field_validator("chart_type")
     def validate_chart_type(cls, v: str) -> str:

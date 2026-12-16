@@ -9,6 +9,7 @@ from typing import (
     Dict,
     List,
     Optional,
+    Sequence,
     Type,
     TypedDict,
     cast,
@@ -17,7 +18,7 @@ from typing import (
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
-from src.domain.langchain.schema import AnalysisPlan, AnswerForm
+from src.domain.langchain.schema import COMPARE_PATIENT_GROUPS, AnalysisPlan, AndFilter, AnswerForm, FilterNode, OrFilter, SexFilter, StrokeFilter
 from src.planners.langchain.examples import FewShotExample, get_few_shot_examples
 from src.planners.langchain.llm_errors import is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm, get_llm_provider
@@ -209,13 +210,48 @@ def _assert_value_range_is_stated(plan: AnalysisPlan, question: str) -> None:
             )
 
 
+def _assert_filters_fit_the_groups(plan: AnalysisPlan) -> None:
+    """A patient has one sex and one stroke type: filters that apply together
+    and name two of either keep nobody, and a comparison that accepts either
+    of two draws them as one series."""
+    applied = [[entry.filters] for entry in [*(plan.charts or []), *(plan.values or [])]]
+    applied += [[test.filters, cohort.filters] for test in plan.statistical_tests or [] for cohort in test.metrics]
+    for filters in applied:
+        for named in _groups_named(_required_filters(filters)):
+            raise ValueError(f"Invalid AnalysisPlan: no patient is both {' and '.join(named)}. {COMPARE_PATIENT_GROUPS} A test compares them as one metrics entry each.")
+    for chart in plan.charts or []:
+        if chart.semantics is None or chart.semantics.intent != "COMPARISON" or chart.semantics.splits:
+            continue
+        for node in _required_filters([chart.filters]):
+            for named in _groups_named(node.or_ if isinstance(node, OrFilter) else []):
+                raise ValueError(f"Invalid AnalysisPlan: the filter draws {' and '.join(named)} as one series. {COMPARE_PATIENT_GROUPS}")
+
+
+def _groups_named(filters: Sequence[FilterNode]) -> List[List[str]]:
+    """The sexes, and the stroke types, where the filters name more than one."""
+    named: Dict[str, set[str]] = {}
+    for node in filters:
+        if isinstance(node, (SexFilter, StrokeFilter)):
+            named.setdefault(node.type, set()).add(node.value)
+    return [sorted(values) for values in named.values() if len(values) > 1]
+
+
+def _required_filters(filters: Sequence[Optional[FilterNode]]) -> List[FilterNode]:
+    """The filters a patient must all match, those inside an AndFilter included."""
+    required: List[FilterNode] = []
+    for node in filters:
+        if isinstance(node, AndFilter):
+            required += _required_filters(node.and_)
+        elif node is not None:
+            required.append(node)
+    return required
+
+
 def planner_schema(model: Type[Any]) -> str:
     """The plan's JSON schema, one line per object: fields in nesting order,
     `?` on optional ones, allowed values as A|B, a field's x-planner-type in
     place of its type. The filter union is named Filter."""
     from typing import get_args
-
-    from src.domain.langchain.schema import FilterNode
 
     schema = model.model_json_schema(by_alias=False)
     defs: Dict[str, Any] = schema.get("$defs", {})
@@ -606,6 +642,7 @@ def generate_analysis_plan(
                 _assert_required_semantics(plan)
                 _assert_value_dates_are_stated(plan, question)
                 _assert_value_range_is_stated(plan, question)
+                _assert_filters_fit_the_groups(plan)
                 _assert_categories_are_the_options_named(plan, options_named(question, entities, language))
                 if plan.values or _is_plain_request(question, entities):
                     mismatch = _plain_plan_mismatch(entities, plan)
