@@ -52,9 +52,21 @@ class TriageEditTests(unittest.TestCase):
         self.assertEqual((outcome.decision, outcome.reason, outcome.edits_previous_plan), ("clarify", "missing_scope_grouping_cohorts", False))
 
     def test_without_a_previous_plan_a_validator_spares_the_model_call(self) -> None:
-        outcome, invoke = self._triage("Show DTN per hospital", {"metric": "DTN", "group_by": "HOSPITAL"}, None)
-        self.assertEqual(outcome.reason, "missing_scope_grouping_cohorts")
+        outcome, invoke = self._triage("Run a t-test on DTN", {"metric": "DTN"}, None)
+        self.assertEqual(outcome.reason, "unsupported_statistical_test")
         invoke.assert_not_called()
+
+    def test_a_comparison_is_a_test_only_when_the_model_says_so(self) -> None:
+        for question, form, reason in [
+            ("Compare DTN for my hospital against the national average", "chart", "all_required_fields_present"),
+            ("Show the difference between DTN and DIDO per quarter", "chart", "all_required_fields_present"),
+            ("Je rozdíl v DTN významný?", "test", "missing_statistical_cohorts"),
+            ("Show DTN per hospital", "chart", "missing_scope_grouping_cohorts"),
+            ("Run a Mann-Whitney test on DTN per hospital", "test", "missing_statistical_cohorts"),
+        ]:
+            with self.subTest(question=question):
+                outcome, _ = self._triage(question, {"metric": "DTN"}, None, answer_form=form)
+                self.assertEqual(outcome.reason, reason)
 
     def test_the_validators_skip_what_the_assistant_asked(self) -> None:
         question = (

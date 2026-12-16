@@ -156,7 +156,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
     def test_clarifies_when_statistical_entities_do_not_define_two_cohorts(self) -> None:
         with patch(
             "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
         ):
             outcome = orchestrate_visualization_request(
                 question="Run a Mann-Whitney U test for DTN between Aalborg University - Hospital and Kronborg Castle Hospital",
@@ -196,7 +196,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -230,7 +230,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -265,7 +265,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -329,7 +329,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -351,7 +351,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
     def test_clarifies_when_question_mentions_provider_group_but_entities_only_have_provider_ids(self) -> None:
         with patch(
             "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
         ):
             outcome = orchestrate_visualization_request(
                 question="Run a Mann-Whitney U test for DTN between provider group 289 and provider group 252",
@@ -371,7 +371,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
     def test_clarifies_when_question_mentions_provider_but_entities_only_have_provider_group_ids(self) -> None:
         with patch(
             "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
         ):
             outcome = orchestrate_visualization_request(
                 question="Run a Mann-Whitney U test for DTN between provider 289 and provider 252",
@@ -403,7 +403,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
             with (
                 patch(
                     "src.planners.langchain.request_orchestrator._decision_stage",
-                    return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                    return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
                 ),
                 patch(
                     "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -418,7 +418,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
     def test_still_clarifies_for_single_iso_date_range_without_cohorts(self) -> None:
         with patch(
             "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
         ):
             outcome = orchestrate_visualization_request(
                 question="Run Mann-Whitney U for DTN from 2025-01-01 to 2025-12-31",
@@ -458,7 +458,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -502,7 +502,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",

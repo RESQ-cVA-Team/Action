@@ -17,9 +17,10 @@ def load_scenarios(file_name: str) -> list[dict[str, object]]:
 
 
 def run_orchestrator(prompt: str, entities: dict[str, object], plan: AnalysisPlan | None = None) -> VisualizationRequestOutcome:
+    answer = "test" if "statistical_test_type" in entities else "chart"
     decision_patch = patch(
         "src.planners.langchain.request_orchestrator._decision_stage",
-        return_value=VisualizationRequestOutcome(decision="proceed", reason="all_required_fields_present"),
+        return_value=VisualizationRequestOutcome(decision="proceed", reason="all_required_fields_present", answer=answer),
     )
     if plan is None:
         with decision_patch:

@@ -35,7 +35,6 @@ from src.planners.langchain.option_names import NEWEST_INSTRUCTION, names_in_que
 from src.planners.langchain.scope_names import names_all_hospitals
 from src.planners.langchain.pipeline import (
     _PLANNER_REQUEST_TIMEOUT_SECONDS,
-    _STAT_TEST_KEYWORDS,
     PlanUnresolvedError,
     entities_json,
     generate_analysis_plan,
@@ -466,25 +465,9 @@ def _drop_falsely_missing_fields(missing_fields: List[str], entities: Dict[str, 
     return kept
 
 
-def _has_statistical_test_signal(question: str, entities: Dict[str, Any]) -> bool:
-    for key in _STAT_TEST_ENTITY_KEYS:
-        value = entities.get(key)
-        if isinstance(value, str) and value.strip():
-            return True
-        if isinstance(value, list):
-            value_list = cast(List[Any], value)
-            if any(isinstance(item, str) and item.strip() for item in value_list):
-                return True
-
-    question_norm = (question or "").strip().lower()
-    if not question_norm:
-        return False
-    return any(keyword in question_norm for keyword in _STAT_TEST_KEYWORDS)
-
-
-def _answer_without_decision(question: str, entities: Dict[str, Any]) -> AnswerForm:
-    """The answer form when planning runs without the decision stage."""
-    return "test" if _has_statistical_test_signal(question, entities) else "chart"
+def _answer_without_decision(entities: Dict[str, Any]) -> AnswerForm:
+    """The answer form when planning runs without the decision stage: a test when one is named."""
+    return "test" if any(_extract_string_list(entities.get(key)) for key in _STAT_TEST_ENTITY_KEYS) else "chart"
 
 
 def _extract_string_list(value: Any) -> List[str]:
@@ -1486,12 +1469,7 @@ def _country_cohorts_named(entities: Dict[str, Any]) -> bool:
 def _validate_scope_grouping_cohorts(question: str, entities: Dict[str, Any]) -> Optional[VisualizationRequestOutcome]:
     # Without named cohorts no plan can express a per-hospital/per-country
     # chart: the planner either drops the grouping silently or folds every
-    # accessible provider into one query. Ask instead. Statistical tests
-    # define their cohorts through their own validators.
-    has_chart_type = bool(_extract_string_list(entities.get("chart_type")))
-    if not has_chart_type and _has_statistical_test_signal(question, entities):
-        return None
-
+    # accessible provider into one query. Ask instead.
     grouping = _requested_scope_grouping(question)
     if grouping is None:
         return None
@@ -1511,22 +1489,6 @@ def _validate_scope_grouping_cohorts(question: str, entities: Dict[str, Any]) ->
 
 
 def _validate_group_by_support(question: str, entities: Dict[str, Any]) -> Optional[VisualizationRequestOutcome]:
-    # Statistical-test plans compare cohorts via OriginScope/DataOrigin on each
-    # MetricSpec -- they never use SplitSpec/group_by at all. NLU can still
-    # attach a group_by=HOSPITAL entity to "...against X hospital using a
-    # Mann-Whitney test" phrasing even though it's irrelevant there, so this
-    # check only applies to chart requests.
-    #
-    # _has_statistical_test_signal's keyword scan matches broadly on words like
-    # "compare", which also appears in plain chart requests ("compare my DTN
-    # per quarter with X hospital using a line chart") -- too loose to gate on
-    # here. A present chart_type entity is the precise signal: it means the
-    # request is unambiguously routed toward a chart, so group_by must still be
-    # validated even if the wording happens to also trip the stat-test scan.
-    has_chart_type = bool(_extract_string_list(entities.get("chart_type")))
-    if not has_chart_type and _has_statistical_test_signal(question, entities):
-        return None
-
     raw_values = _extract_string_list(entities.get("group_by"))
     if not raw_values:
         return None
@@ -1572,9 +1534,6 @@ def _validate_group_by_support(question: str, entities: Dict[str, Any]) -> Optio
 
 
 def _validate_statistical_entity_readiness(question: str, entities: Dict[str, Any]) -> Optional[VisualizationRequestOutcome]:
-    if not _has_statistical_test_signal(question, entities):
-        return None
-
     provider_group_ids = _extract_provider_group_ids(entities)
     provider_ids = _extract_provider_ids(entities)
     mentions_provider_group = _question_mentions_provider_group(question)
@@ -1965,7 +1924,6 @@ def _apply_decision_safeguards(
         and reason_norm != "ambiguous_request"
         and _entity_present(entities, "metric")
         and not asked_for_a_test
-        and not _has_statistical_test_signal(question, entities)
     ):
         logger.info("Clarification asks for fields a chart request does not need; proceeding", extra={"missing_fields": outcome.missing_fields})
         return VisualizationRequestOutcome(
@@ -2045,7 +2003,7 @@ def _apply_decision_safeguards(
             )
 
     # Deterministic safeguard: do not block statistical-test requests on chart_type.
-    if outcome.decision == "clarify" and _is_missing_chart_type_only(outcome.missing_fields) and _has_statistical_test_signal(question, entities):
+    if outcome.decision == "clarify" and _is_missing_chart_type_only(outcome.missing_fields) and asked_for_a_test:
         return VisualizationRequestOutcome(
             decision="proceed",
             reason="statistical_test_without_chart_type",
@@ -2086,19 +2044,35 @@ def _apply_decision_safeguards(
     return outcome
 
 
+_Validators = tuple[Callable[[], Optional[VisualizationRequestOutcome]], ...]
+
+
 def _validation_outcome(question: str, entities: Dict[str, Any], language: Optional[str]) -> Optional[VisualizationRequestOutcome]:
     """The first deterministic validator to reject or clarify the request, on
     the user's own words; the option-word check also reads the previous plan's
     metric."""
     words = user_words(question)
-    validators: tuple[Callable[[], Optional[VisualizationRequestOutcome]], ...] = (
+    validators: _Validators = (
         lambda: _validate_option_words_name_one_metric(question, entities, language),
         lambda: _validate_statistical_test_support(words),
         lambda: _validate_risk_factor_filter_support(words, entities),
+    )
+    return _first_outcome(validators)
+
+
+def _cohort_outcome(question: str, entities: Dict[str, Any], answer: Optional[AnswerForm]) -> Optional[VisualizationRequestOutcome]:
+    """The validators that depend on the answer form: a test needs two cohorts,
+    anything else a grouping the charts support. A test's cohorts are no grouping."""
+    words = user_words(question)
+    for_a_test: _Validators = (lambda: _validate_statistical_entity_readiness(words, entities),)
+    for_a_chart: _Validators = (
         lambda: _validate_group_by_support(words, entities),
         lambda: _validate_scope_grouping_cohorts(words, entities),
-        lambda: _validate_statistical_entity_readiness(words, entities),
     )
+    return _first_outcome(for_a_test if answer == "test" else for_a_chart)
+
+
+def _first_outcome(validators: _Validators) -> Optional[VisualizationRequestOutcome]:
     for validate in validators:
         outcome = validate()
         if outcome is not None:
@@ -2116,15 +2090,22 @@ def _triage(
     edit_entities: Optional[Dict[str, Any]],
 ) -> VisualizationRequestOutcome:
     """Proceed, clarify or reject: the deterministic validators and the decision
-    model. With a previous plan in view, the model first judges whether the
-    message edits it, and the validators check the request it reads."""
+    model, whose answer form says whether the cohorts of a test or the grouping
+    of a chart are checked. With a previous plan in view, the model first judges
+    whether the message edits it, and the validators check the request it reads."""
     if edit_entities is None:
-        return _validation_outcome(question, normalized_entities, language) or _decision_stage(
-            question, normalized_entities, language, conversation_history, pending_clarification
-        )
+        blocked = _validation_outcome(question, normalized_entities, language)
+        if blocked is not None:
+            return blocked
+        decision = _decision_stage(question, normalized_entities, language, conversation_history, pending_clarification)
+        return _cohort_outcome(question, normalized_entities, decision.answer) or decision
     asked = _ask_decision_model(question, normalized_entities, language, conversation_history)
     reading = edit_entities if asked.edits_previous_plan else normalized_entities
-    outcome = _validation_outcome(question, reading, language) or _settle(asked, question, reading, language, pending_clarification)
+    outcome = (
+        _validation_outcome(question, reading, language)
+        or _cohort_outcome(question, reading, asked.answer)
+        or _settle(asked, question, reading, language, pending_clarification)
+    )
     outcome.edits_previous_plan = asked.edits_previous_plan
     return outcome
 
@@ -2162,7 +2143,7 @@ def orchestrate_visualization_request(
                 max_retries=max_retries,
                 trace_id=trace_id,
                 progress_cb=progress_cb,
-                answer=_answer_without_decision(question, normalized_entities),
+                answer=_answer_without_decision(normalized_entities),
             )
             return VisualizationRequestOutcome(decision="proceed", reason="orchestrator_disabled", plan=plan)
 
@@ -2170,6 +2151,7 @@ def orchestrate_visualization_request(
             if progress_cb is not None:
                 progress_cb(message)
 
+        answer = decided.answer if decided is not None else None
         try:
             report("Analyzing request intent and feasibility")
             logger.info("Orchestrator input - question: %s, entities: %s", question, normalized_entities)
@@ -2182,6 +2164,7 @@ def orchestrate_visualization_request(
                     _metric_from_option_words(question, _normalize_entities_for_question(question, edit_entities), language) if edit_entities is not None else None
                 )
                 stage1 = _triage(question, normalized_entities, language, conversation_history, pending_clarification, normalized_edit_entities)
+                answer = stage1.answer
             logger.info(
                 "Orchestrator decision: %s, message: %s, missing: %s",
                 stage1.decision,
@@ -2264,8 +2247,9 @@ def orchestrate_visualization_request(
                 },
             )
             # Retry plan generation once, skipping the triage and readiness checks, when the
-            # fail-open escape hatch is on or the request looks like a statistical test.
-            should_retry = include_plan and (_ORCHESTRATOR_FAIL_OPEN or _has_statistical_test_signal(question, entities))
+            # fail-open escape hatch is on or the request is a statistical test.
+            answer = answer or _answer_without_decision(entities)
+            should_retry = include_plan and (_ORCHESTRATOR_FAIL_OPEN or answer == "test")
             if should_retry:
                 try:
                     report("Orchestration failed; retrying plan generation directly")
@@ -2276,7 +2260,7 @@ def orchestrate_visualization_request(
                         max_retries=max_retries,
                         trace_id=trace_id,
                         progress_cb=progress_cb,
-                        answer=_answer_without_decision(question, entities),
+                        answer=answer,
                     )
                     plan = _normalize_generated_plan(plan, question, entities)
                     return VisualizationRequestOutcome(

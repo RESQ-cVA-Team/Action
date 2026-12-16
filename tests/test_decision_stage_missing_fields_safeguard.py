@@ -700,7 +700,7 @@ class ChartRequestNeedsOnlyAMetricTests(unittest.TestCase):
             self.assertEqual(outcome.decision, "proceed", fields)
 
     def test_a_request_that_names_a_test_still_asks(self) -> None:
-        outcome = self._run(self._ASKS_FOR_A_TEST, "run a statistical test on my dtn for Q4 2025 and Q1 2026", {"metric": "DTN"})
+        outcome = self._run(dict(self._ASKS_FOR_A_TEST, answer_form="test"), "run a statistical test on my dtn for Q4 2025 and Q1 2026", {"metric": "DTN"})
 
         self.assertEqual(outcome.decision, "clarify")
         self.assertEqual(outcome.missing_fields, ["statistical_test_type"])
