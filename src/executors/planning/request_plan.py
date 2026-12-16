@@ -32,7 +32,6 @@ class RequestSpec:
     group_by_field: Optional[str]
     add_time_period_labels: bool
     scope_label: Optional[str] = None
-    batched_time_periods: List[TimePeriod] = field(default_factory=lambda: cast(List[TimePeriod], []))
     # True when this request's category (e.g. an age/NIHSS bucket, a boolean
     # split) was realized as a client-side case filter rather than a server
     # groupBy -- group_by_field is correctly None for these (GraphQL has no
@@ -142,7 +141,6 @@ def build_primary_request_specs(
                         group_by_field=group_by_field,
                         add_time_period_labels=batched_time_enabled,
                         scope_label=effective_scope_label,
-                        batched_time_periods=batched_time_periods,
                         is_filter_grouped=bool(filter_dims),
                         value_mode=value_mode,
                         category_views=category_views_for([idx]),
@@ -169,7 +167,6 @@ def build_primary_request_specs(
                     include_metric_alias=include_metric_alias,
                     group_by_field=group_by_field,
                     add_time_period_labels=batched_time_enabled,
-                    batched_time_periods=batched_time_periods,
                     is_filter_grouped=bool(filter_dims),
                     value_mode=value_mode,
                     category_views=category_views_for(range(len(metric_requests))),

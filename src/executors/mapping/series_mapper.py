@@ -292,7 +292,6 @@ def map_metrics_payload_to_series(
     group_by_field: Optional[str],
     add_time_period_labels: bool,
     scope_label: Optional[str] = None,
-    batched_time_periods: Optional[List[Any]] = None,
     is_filter_grouped: bool = False,
     value_mode: str = "median",
     category_views: Optional[Dict[str, CategoryView]] = None,
@@ -304,7 +303,7 @@ def map_metrics_payload_to_series(
     views = {code.strip().upper(): view for code, view in (category_views or {}).items()}
 
     for metric_name, metric in metrics_payload.items():
-        for kpi_index, kpi in enumerate(metric.kpi_group):
+        for kpi in metric.kpi_group:
             if getattr(kpi, "kpi1", None) is None:
                 continue
 
@@ -341,30 +340,20 @@ def map_metrics_payload_to_series(
             kpi2 = getattr(kpi, "kpi2", None)
             histogram = kpi2.d1 if kpi2 is not None else None
             if drawn_as_rows(group_by_field, add_time_period_labels, is_filter_grouped, one_point_per_row):
-                x_value: str
-                tp_start: Optional[str] = None
-                tp_end: Optional[str] = None
-                if kpi.time_period is not None:
-                    tp_start = kpi.time_period.start_date
-                    tp_end = kpi.time_period.end_date
-                elif add_time_period_labels and batched_time_periods:
-                    # kpi_index = list(metric.kpi_group).index(kpi)
-                    if kpi_index < len(batched_time_periods):
-                        tp = batched_time_periods[kpi_index]
-                        tp_start = getattr(tp, "startDate", None) or getattr(tp, "start_date", None)
-                        tp_end = getattr(tp, "endDate", None) or getattr(tp, "end_date", None)
-
-                if add_time_period_labels and tp_start:
-                    x_value = _grouped_time_period_label(str(tp_start), str(tp_end) if tp_end else None)
-                elif server_label:
-                    x_value = _group_name(group_by_field, server_label, language)
+                group_name = _group_name(group_by_field, server_label, language) if server_label else None
+                row_parts = [part for part in label_parts if part]
+                if add_time_period_labels:
+                    # A row per period and group: the periods are the x axis, each group a series.
+                    if kpi.time_period is None or not kpi.time_period.start_date:
+                        raise ValueError("A row of a chart over time does not name its period.")
+                    x_value = _grouped_time_period_label(kpi.time_period.start_date, kpi.time_period.end_date)
+                    if group_name:
+                        row_parts.append(group_name)
                 else:
-                    x_value = UNGROUPED_X
+                    x_value = group_name or UNGROUPED_X
 
                 if categories:
-                    if len(case_counts) != len(metric_labels or []) and not (
-                        not case_counts and add_time_period_labels and tp_start
-                    ):
+                    if len(case_counts) != len(metric_labels or []) and (case_counts or not add_time_period_labels):
                         raise ValueError("Enum KPI payload has mismatched labels/caseCount lengths.")
                     for category_index, category_label in categories:
                         y_value = _category_value(
@@ -374,13 +363,13 @@ def map_metrics_payload_to_series(
                             value_mode,
                             derived_complement,
                         )
-                        if y_value is None and not _has_no_answers(kpi.kpi1) and not (add_time_period_labels and tp_start):
+                        if y_value is None and not _has_no_answers(kpi.kpi1) and not add_time_period_labels:
                             raise ValueError("Grouped Enum KPI row is missing the requested category value.")
 
                         name_parts: List[str] = []
                         if include_metric_alias:
                             name_parts.append(metric_label_from_alias(metric_name, language))
-                        name_parts.extend([part for part in label_parts if part])
+                        name_parts.extend(row_parts)
                         if origin_label:
                             name_parts.append(origin_label)
                         if scope_label and scope_label not in name_parts:
@@ -401,13 +390,13 @@ def map_metrics_payload_to_series(
 
                 # A row without cases has no mean or median: a gap, not a zero.
                 # Explicit time buckets are kept as missing points too.
-                if y_value is None and _first_case_count(kpi.kpi1) != 0 and not (add_time_period_labels and tp_start):
+                if y_value is None and _first_case_count(kpi.kpi1) != 0 and not add_time_period_labels:
                     raise ValueError("Grouped KPI row is missing numeric y-value (median/mean/case_count[0]).")
 
                 name_parts: List[str] = []
                 if include_metric_alias:
                     name_parts.append(metric_label_from_alias(metric_name, language))
-                name_parts.extend([part for part in label_parts if part])
+                name_parts.extend(row_parts)
                 if origin_label:
                     name_parts.append(origin_label)
                 if scope_label and scope_label not in name_parts:
