@@ -105,7 +105,8 @@ class GuidedFlowFindsEveryHospitalTests(unittest.TestCase):
     def test_a_hospital_on_a_later_page_is_found(self) -> None:
         with patch.object(origin_scope_resolver, "get_analytics_center_client", return_value=_Client(_PROVIDERS)):
             result = gv.validate_guided_hospital_scope(slot_value="Hospital 2001", dispatcher=_Dispatcher(), tracker=_Tracker("Hospital 2001"))
-        self.assertEqual(gv.parse_guided_scope(result["guided_hospital_scope"]), {"scope_type": "provider_id", "value": 2001, "label": "Hospital 2001"})
+        scope = gv.parse_guided_scope(result["guided_hospital_scope"])
+        self.assertEqual((scope.scope_type, scope.value, scope.label), ("provider_id", 2001, "Hospital 2001"))
 
 
 if __name__ == "__main__":
