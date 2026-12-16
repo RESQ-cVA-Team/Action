@@ -15,7 +15,7 @@ from src.executors.planning.ssot_metric_defaults import (
     is_enum_metric,
 )
 from src.executors.chart_text import chart_text, range_text
-from src.shared.ssot_loader import get_enum_option_label, get_enum_options, get_metric_name
+from src.shared.ssot_loader import get_enum_option_label, get_enum_options, get_field_name, get_metric_name
 
 # The x of a row that has no group or period.
 UNGROUPED_X = "value"
@@ -36,6 +36,23 @@ def _option_name(metric_code: str, label: str, language: str) -> str:
     """A data API category as SSOT names its option in the user's language."""
     key = get_enum_option_key(metric_code, label)
     return (get_enum_option_label(metric_code, key, language) if key else None) or label
+
+
+# The metric whose options name a data API grouping's groups, where the two names differ.
+_GROUPING_OPTIONS = {"IVT_APPLICATION_DEPARTMENT": "THROMBOLYSIS_APPLICATION_DEPARTMENT"}
+_YES_NO_GROUPS = {"true": "label_yes", "false": "label_no"}
+
+
+def _group_name(field: Optional[str], label: str, language: str) -> str:
+    """A group of a data API grouping in the user's language. A yes/no field's
+    groups arrive as "True" and "False", cases without an answer as "unknown"."""
+    code = (field or "").upper()
+    word = label.strip().casefold()
+    if word in _YES_NO_GROUPS:
+        return f"{get_field_name(code, language)}: {chart_text(_YES_NO_GROUPS[word], language)}"
+    if word == "unknown":
+        return chart_text("label_unknown", language)
+    return _option_name(_GROUPING_OPTIONS.get(code, code), label, language)
 
 
 def _is_calendar_month(start_dt: datetime, end_dt: datetime) -> bool:
@@ -340,8 +357,7 @@ def map_metrics_payload_to_series(
                 if add_time_period_labels and tp_start:
                     x_value = _grouped_time_period_label(str(tp_start), str(tp_end) if tp_end else None)
                 elif server_label:
-                    mapped = get_enum_option_label(group_by_field, server_label, language) if group_by_field else None
-                    x_value = mapped or server_label
+                    x_value = _group_name(group_by_field, server_label, language)
                 else:
                     x_value = UNGROUPED_X
 
@@ -427,8 +443,7 @@ def map_metrics_payload_to_series(
             if origin_label:
                 parts.append(origin_label)
             if server_label:
-                mapped = get_enum_option_label(group_by_field, server_label, language) if group_by_field else None
-                parts.append(mapped or server_label)
+                parts.append(_group_name(group_by_field, server_label, language))
             if scope_label and scope_label not in parts:
                 parts.append(scope_label)
 

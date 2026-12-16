@@ -159,6 +159,7 @@
       "no": "ne",
       "label_yes": "Ano",
       "label_no": "Ne",
+      "label_unknown": "Neznámé",
       "filter_field": {
         "age": "věk",
         "nihss": "NIHSS",

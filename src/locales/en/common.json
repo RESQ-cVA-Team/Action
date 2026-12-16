@@ -159,6 +159,7 @@
       "no": "no",
       "label_yes": "Yes",
       "label_no": "No",
+      "label_unknown": "Unknown",
       "filter_field": {
         "age": "age",
         "nihss": "nihss",
