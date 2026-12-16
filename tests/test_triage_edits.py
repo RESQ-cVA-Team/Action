@@ -60,9 +60,9 @@ class TriageEditTests(unittest.TestCase):
         for question, form, reason in [
             ("Compare DTN for my hospital against the national average", "chart", "all_required_fields_present"),
             ("Show the difference between DTN and DIDO per quarter", "chart", "all_required_fields_present"),
-            ("Je rozdíl v DTN významný?", "test", "missing_statistical_cohorts"),
+            ("Je rozdíl v DTN významný?", "test", "all_required_fields_present"),
             ("Show DTN per hospital", "chart", "missing_scope_grouping_cohorts"),
-            ("Run a Mann-Whitney test on DTN per hospital", "test", "missing_statistical_cohorts"),
+            ("Run a Mann-Whitney test on DTN per hospital", "test", "all_required_fields_present"),
         ]:
             with self.subTest(question=question):
                 outcome, _ = self._triage(question, {"metric": "DTN"}, None, answer_form=form)

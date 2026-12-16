@@ -61,35 +61,5 @@
         }
       }
     ]
-  },
-  {
-    "id": "mw_provider_group_phrase_missing_second_group",
-    "kind": "single_turn",
-    "prompt": "Run a Mann-Whitney U test for DTN for provider group 289",
-    "entities": {
-      "statistical_test_type": "MANN_WHITNEY_U_TEST",
-      "metric": "DTN",
-      "group_id": ["provider group 289"]
-    },
-    "expected": {
-      "decision": "clarify",
-      "reason": "missing_provider_group_cohorts",
-      "clarification_type": "analysis_plan"
-    }
-  },
-  {
-    "id": "mw_provider_phrase_missing_second_provider",
-    "kind": "single_turn",
-    "prompt": "Run a Mann-Whitney U test for DTN for provider 120",
-    "entities": {
-      "statistical_test_type": "MANN_WHITNEY_U_TEST",
-      "metric": "DTN",
-      "provider_id": ["provider 120"]
-    },
-    "expected": {
-      "decision": "clarify",
-      "reason": "missing_provider_cohorts",
-      "clarification_type": "analysis_plan"
-    }
   }
 ]

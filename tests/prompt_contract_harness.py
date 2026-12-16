@@ -22,12 +22,7 @@ def run_orchestrator(prompt: str, entities: dict[str, object], plan: AnalysisPla
         "src.planners.langchain.request_orchestrator._decision_stage",
         return_value=VisualizationRequestOutcome(decision="proceed", reason="all_required_fields_present", answer=answer),
     )
-    if plan is None:
-        with decision_patch:
-            return orchestrate_visualization_request(question=prompt, entities=entities, include_plan=True)
-
-    with decision_patch, patch(
-        "src.planners.langchain.request_orchestrator.generate_analysis_plan",
-        return_value=plan,
-    ):
+    # Without a plan given, the request must be answered before planning.
+    planner = {"return_value": plan} if plan is not None else {"side_effect": AssertionError("the request reached the planner")}
+    with decision_patch, patch("src.planners.langchain.request_orchestrator.generate_analysis_plan", **planner):
         return orchestrate_visualization_request(question=prompt, entities=entities, include_plan=True)

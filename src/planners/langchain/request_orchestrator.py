@@ -147,21 +147,6 @@ _STAT_TEST_ENTITY_KEYS = {
     "test_types",
 }
 
-_STATISTICAL_COHORT_ENTITY_KEYS = {
-    "provider_id",
-    "group_id",
-    "provider_name",
-    "provider_group_name",
-    "hospital_name",
-    "hospital_scope_reference",
-    "scope",
-    "country_code",
-    "country_average",
-    "sex",
-    "stroke_type",
-    "age",
-    "mine",
-}
 
 _PROVIDER_GROUP_HINTS = (
     "provider group",
@@ -170,11 +155,6 @@ _PROVIDER_GROUP_HINTS = (
     "cohort b is group",
 )
 
-_PROVIDER_HINTS = (
-    "provider ",
-    "cohort a is provider",
-    "cohort b is provider",
-)
 
 # "Grouped by hospital/country" means one series per cohort, which the plan
 # can only express as one MetricSpec per *named* scope -- there is
@@ -483,38 +463,6 @@ def _extract_string_list(value: Any) -> List[str]:
     return []
 
 
-def _extract_provider_group_ids(entities: Dict[str, Any]) -> List[int]:
-    # Rasa (and the domain's own registered entity, filters.yml) extracts this
-    # as "group_id", not "provider_group_id" -- the latter was never a real
-    # entity key, so this always found zero IDs even when the request named
-    # two provider groups explicitly.
-    raw_values = _extract_string_list(entities.get("group_id"))
-    out: List[int] = []
-    for token in raw_values:
-        for match in re.findall(r"\d+", token):
-            try:
-                group_id = int(match)
-            except Exception:
-                continue
-            if group_id > 0 and group_id not in out:
-                out.append(group_id)
-    return out
-
-
-def _extract_provider_ids(entities: Dict[str, Any]) -> List[int]:
-    raw_values = _extract_string_list(entities.get("provider_id"))
-    out: List[int] = []
-    for token in raw_values:
-        for match in re.findall(r"\d+", token):
-            try:
-                provider_id = int(match)
-            except Exception:
-                continue
-            if provider_id > 0 and provider_id not in out:
-                out.append(provider_id)
-    return out
-
-
 # Hospital-list pagination entities. Their regex extractors fire on any bare
 # number, so a chart request like "dtn from 0-500" or "age in 10-year
 # buckets" arrives with limit/offset values that mean nothing here and only
@@ -709,173 +657,11 @@ def _names_a_metric(option: str) -> bool:
     return isinstance(entry, dict) and bool(entry.get("canonical"))
 
 
-def _extract_statistical_cohort_tokens(entities: Dict[str, Any]) -> List[str]:
-    tokens: List[str] = []
-
-    for key in _STATISTICAL_COHORT_ENTITY_KEYS:
-        value = entities.get(key)
-        if value is None:
-            continue
-
-        if key == "mine" and bool(value):
-            tokens.append("mine")
-            continue
-
-        if isinstance(value, str):
-            token = value.strip()
-            if token:
-                tokens.append(token)
-            continue
-
-        if isinstance(value, list):
-            for item in cast(List[Any], value):
-                if isinstance(item, str) and item.strip():
-                    tokens.append(item.strip())
-
-    normalized: List[str] = []
-    seen: set[str] = set()
-    for token in tokens:
-        marker = token.strip().lower()
-        if not marker or marker in seen:
-            continue
-        seen.add(marker)
-        normalized.append(token.strip())
-    return normalized
-
-
-def _extract_quarter_tokens(entities: Dict[str, Any]) -> List[str]:
-    tokens: List[str] = []
-    for raw in _extract_string_list(entities.get("quarter")) + _extract_string_list(entities.get("date")):
-        token = raw.strip().upper().replace("_", " ")
-        token = re.sub(r"\s+", " ", token)
-        if re.match(r"^Q[1-4](?:\s+\d{4})?$", token):
-            tokens.append(token)
-
-    unique: List[str] = []
-    seen: set[str] = set()
-    for token in tokens:
-        marker = token.lower()
-        if marker in seen:
-            continue
-        seen.add(marker)
-        unique.append(token)
-    return unique
-
-
-def _extract_iso_day_tokens(entities: Dict[str, Any]) -> List[str]:
-    tokens: List[str] = []
-    for raw in _extract_string_list(entities.get("date")):
-        token = raw.strip()
-        if re.match(r"^\d{4}-\d{2}-\d{2}$", token):
-            tokens.append(token)
-
-    unique: List[str] = []
-    seen: set[str] = set()
-    for token in tokens:
-        marker = token.lower()
-        if marker in seen:
-            continue
-        seen.add(marker)
-        unique.append(token)
-    return unique
-
-
-def _extract_period_tokens(entities: Dict[str, Any]) -> List[str]:
-    tokens: List[str] = []
-    month_names = (
-        "JANUARY",
-        "FEBRUARY",
-        "MARCH",
-        "APRIL",
-        "MAY",
-        "JUNE",
-        "JULY",
-        "AUGUST",
-        "SEPTEMBER",
-        "OCTOBER",
-        "NOVEMBER",
-        "DECEMBER",
-        "JAN",
-        "FEB",
-        "MAR",
-        "APR",
-        "JUN",
-        "JUL",
-        "AUG",
-        "SEP",
-        "SEPT",
-        "OCT",
-        "NOV",
-        "DEC",
-    )
-    month_pattern = "(?:" + "|".join(month_names) + ")"
-
-    for raw in _extract_string_list(entities.get("date")):
-        token = raw.strip().upper().replace("_", " ")
-        token = re.sub(r"\s+", " ", token)
-        if not token:
-            continue
-        if re.match(r"^\d{4}$", token):
-            tokens.append(token)
-            continue
-        if re.match(r"^\d{4}-\d{2}$", token):
-            tokens.append(token)
-            continue
-        if re.match(rf"^{month_pattern}\s+\d{{4}}$", token):
-            tokens.append(token)
-            continue
-        if token in {
-            "THIS YEAR",
-            "LAST YEAR",
-            "PREVIOUS YEAR",
-            "THIS QUARTER",
-            "LAST QUARTER",
-            "PREVIOUS QUARTER",
-            "THIS MONTH",
-            "LAST MONTH",
-            "PREVIOUS MONTH",
-        }:
-            tokens.append(token)
-
-    unique: List[str] = []
-    seen: set[str] = set()
-    for token in tokens:
-        marker = token.lower()
-        if marker in seen:
-            continue
-        seen.add(marker)
-        unique.append(token)
-    return unique
-
-
-def _has_explicit_temporal_comparison(entities: Dict[str, Any]) -> bool:
-    if len(_extract_quarter_tokens(entities)) >= 2:
-        return True
-
-    if len(_extract_period_tokens(entities)) >= 2:
-        return True
-
-    # Two temporal cohorts may come as two explicit date ranges with four bounds.
-    if len(_extract_iso_day_tokens(entities)) >= 4:
-        return True
-
-    return False
-
-
 def _question_mentions_provider_group(question: str) -> bool:
     low = (question or "").strip().lower()
     if not low:
         return False
     return any(hint in low for hint in _PROVIDER_GROUP_HINTS)
-
-
-def _question_mentions_provider(question: str) -> bool:
-    low = (question or "").strip().lower()
-    if not low:
-        return False
-    if _question_mentions_provider_group(low):
-        return False
-    return any(hint in low for hint in _PROVIDER_HINTS)
 
 
 # Test names other than Mann-Whitney that SSOT/StatisticalTestType.yml has no entry
@@ -1533,49 +1319,6 @@ def _validate_group_by_support(question: str, entities: Dict[str, Any]) -> Optio
     )
 
 
-def _validate_statistical_entity_readiness(question: str, entities: Dict[str, Any]) -> Optional[VisualizationRequestOutcome]:
-    provider_group_ids = _extract_provider_group_ids(entities)
-    provider_ids = _extract_provider_ids(entities)
-    mentions_provider_group = _question_mentions_provider_group(question)
-    mentions_provider = _question_mentions_provider(question)
-
-    if mentions_provider_group and len(provider_group_ids) < 2:
-        return VisualizationRequestOutcome(
-            decision="clarify",
-            reason="missing_provider_group_cohorts",
-            message=("Your request mentions provider groups, but I do not have two provider-group cohorts. Please provide provider group A and provider group B explicitly."),
-            clarification_type="analysis_plan",
-            clarification_options=[],
-            missing_fields=["provider_group_id"],
-        )
-
-    if mentions_provider and len(provider_ids) < 2:
-        return VisualizationRequestOutcome(
-            decision="clarify",
-            reason="missing_provider_cohorts",
-            message=("Your request mentions providers, but I do not have two provider cohorts. Please provide provider A and provider B explicitly."),
-            clarification_type="analysis_plan",
-            clarification_options=[],
-            missing_fields=["provider_id"],
-        )
-
-    cohort_tokens = _extract_statistical_cohort_tokens(entities)
-    if _has_explicit_temporal_comparison(entities):
-        return None
-
-    if len(cohort_tokens) < 2:
-        return VisualizationRequestOutcome(
-            decision="clarify",
-            reason="missing_statistical_cohorts",
-            message=("I can run this statistical test only with two explicit cohorts. Please provide cohort A and cohort B (for example two providers or provider groups)."),
-            clarification_type="analysis_plan",
-            clarification_options=[],
-            missing_fields=["statistical_cohorts"],
-        )
-
-    return None
-
-
 def _coerce_origin_scope(scope_type: str, value: Any = None, label: Optional[str] = None, country_code: Optional[str] = None) -> OriginScopeSpec:
     payload: Dict[str, Any] = {"scopeType": scope_type}
     if value is not None:
@@ -2060,16 +1803,18 @@ def _validation_outcome(question: str, entities: Dict[str, Any], language: Optio
     return _first_outcome(validators)
 
 
-def _cohort_outcome(question: str, entities: Dict[str, Any], answer: Optional[AnswerForm]) -> Optional[VisualizationRequestOutcome]:
-    """The validators that depend on the answer form: a test needs two cohorts,
-    anything else a grouping the charts support. A test's cohorts are no grouping."""
+def _grouping_outcome(question: str, entities: Dict[str, Any], answer: Optional[AnswerForm]) -> Optional[VisualizationRequestOutcome]:
+    """The validators of a chart's or number's grouping. A test has none: its
+    cohorts are checked on its plan."""
+    if answer == "test":
+        return None
     words = user_words(question)
-    for_a_test: _Validators = (lambda: _validate_statistical_entity_readiness(words, entities),)
-    for_a_chart: _Validators = (
-        lambda: _validate_group_by_support(words, entities),
-        lambda: _validate_scope_grouping_cohorts(words, entities),
+    return _first_outcome(
+        (
+            lambda: _validate_group_by_support(words, entities),
+            lambda: _validate_scope_grouping_cohorts(words, entities),
+        )
     )
-    return _first_outcome(for_a_test if answer == "test" else for_a_chart)
 
 
 def _first_outcome(validators: _Validators) -> Optional[VisualizationRequestOutcome]:
@@ -2090,20 +1835,20 @@ def _triage(
     edit_entities: Optional[Dict[str, Any]],
 ) -> VisualizationRequestOutcome:
     """Proceed, clarify or reject: the deterministic validators and the decision
-    model, whose answer form says whether the cohorts of a test or the grouping
-    of a chart are checked. With a previous plan in view, the model first judges
-    whether the message edits it, and the validators check the request it reads."""
+    model, whose answer form says whether a chart's grouping is checked. With a
+    previous plan in view, the model first judges whether the message edits it,
+    and the validators check the request it reads."""
     if edit_entities is None:
         blocked = _validation_outcome(question, normalized_entities, language)
         if blocked is not None:
             return blocked
         decision = _decision_stage(question, normalized_entities, language, conversation_history, pending_clarification)
-        return _cohort_outcome(question, normalized_entities, decision.answer) or decision
+        return _grouping_outcome(question, normalized_entities, decision.answer) or decision
     asked = _ask_decision_model(question, normalized_entities, language, conversation_history)
     reading = edit_entities if asked.edits_previous_plan else normalized_entities
     outcome = (
         _validation_outcome(question, reading, language)
-        or _cohort_outcome(question, reading, asked.answer)
+        or _grouping_outcome(question, reading, asked.answer)
         or _settle(asked, question, reading, language, pending_clarification)
     )
     outcome.edits_previous_plan = asked.edits_previous_plan
