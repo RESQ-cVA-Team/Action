@@ -74,7 +74,8 @@ def resolve_next_metric_candidate(raw_value: str) -> Optional[str]:
     for item in ssot_items:
         if item.get("canonical") == canonical:
             raw_idx = item.get("index")
-            if isinstance(raw_idx, int):
+            # Index 0 is a metric outside the follow-up order.
+            if isinstance(raw_idx, int) and raw_idx > 0:
                 current_index = raw_idx
             break
     if current_index is None:
