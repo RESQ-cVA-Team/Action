@@ -1,0 +1,19 @@
+import unittest
+
+from src.actions.ssot_lookup import resolve_catalog_candidates
+
+
+class GuidedCatalogWholeWordsTests(unittest.TestCase):
+    def test_a_name_inside_a_longer_word_does_not_match(self) -> None:
+        self.assertEqual(resolve_catalog_candidates("SexType.yml", "female patients"), ["FEMALE"])
+        self.assertEqual(resolve_catalog_candidates("SexType.yml", "only women"), ["FEMALE"])
+        self.assertEqual(resolve_catalog_candidates("SexType.yml", "male patients"), ["MALE"])
+        self.assertNotIn("WEEK", resolve_catalog_candidates("GroupByType.yml", "biweekly"))
+
+    def test_whole_words_of_a_name_match(self) -> None:
+        self.assertEqual(resolve_catalog_candidates("StrokeType.yml", "ischemic"), ["ISCHEMIC"])
+        self.assertEqual(resolve_catalog_candidates("GroupByType.yml", "by calendar week"), ["WEEK"])
+
+
+if __name__ == "__main__":
+    unittest.main()
