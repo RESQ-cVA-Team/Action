@@ -22,11 +22,10 @@ from src.domain.langchain.schema import (
     CohortSpec,
     MetricSpec,
     OriginScopeSpec,
-    SplitSpec,
     TimeSemanticsSpec,
     ValueSpec,
     overlapping_options,
-    split_kind_for_group_by,
+    unavailable_groupings,
 )
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm
@@ -952,10 +951,8 @@ def _validate_statistical_test_support(question: str) -> Optional[VisualizationR
 # SplitSpec split kind rather than a time grain or a GroupByType.yml canonical field.
 _DIRECT_SPLIT_KIND_GROUP_BY_TOKENS = {"STROKE_TYPE", "SEX_TYPE", "SEX", "AGE", "NIHSS"}
 
-_REDUNDANT_SELF_SPLIT_METRICS_BY_KIND = {
-    "STROKE_TYPE": {"STROKE_TYPE"},
-    "SEX": {"SEX"},
-}
+# Split kinds that are also the metric whose options they split by.
+_SELF_SPLIT_KINDS = {"STROKE_TYPE", "SEX"}
 
 
 def _metric_ssot_unit(metric_code: str) -> Optional[str]:
@@ -1216,7 +1213,7 @@ def _default_trend_grain(plan: AnalysisPlan) -> AnalysisPlan:
 
 
 def _normalize_generated_plan(plan: AnalysisPlan, question: str, entities: Dict[str, Any]) -> AnalysisPlan:
-    plan = _normalize_plan_semantic_splits(plan)
+    plan = _drop_self_splits(plan)
     plan = _split_mixed_unit_charts(plan)
     plan = _drop_hospital_scopes_from_metric_words(plan, entities)
     plan = _drop_unrequested_all_hospitals_scopes(plan, question, entities)
@@ -1224,63 +1221,14 @@ def _normalize_generated_plan(plan: AnalysisPlan, question: str, entities: Dict[
     return _default_trend_grain(plan)
 
 
-def _normalize_plan_semantic_splits(plan: AnalysisPlan) -> AnalysisPlan:
-    """Normalize planner split semantics into compiler-supported forms.
-
-    The retrieval compiler expects direct split kinds (STROKE_TYPE/SEX/AGE/NIHSS/BOOLEAN)
-    for category fan-out. Some generated plans encode these as CANONICAL splits,
-    which are valid schema but can fail compilation at runtime.
-    """
-    charts = list(plan.charts or [])
-    if not charts:
-        return plan
-
-    for chart in charts:
-        semantics = chart.semantics
-        if semantics is None or not semantics.splits:
+def _drop_self_splits(plan: AnalysisPlan) -> AnalysisPlan:
+    """Drop a split of an Enum metric by its own options: the chart already shows them."""
+    for chart in plan.charts or []:
+        if chart.semantics is None or not chart.semantics.splits:
             continue
-
-        metric_codes = {(metric.metric or "").strip().upper() for metric in chart.metrics or [] if isinstance(metric.metric, str) and metric.metric.strip()}
-
-        normalized_splits: List[SplitSpec] = []
-        changed = False
-        for split in semantics.splits:
-            kind = (split.kind or "").strip().upper()
-
-            # If the metric itself is already an enum distribution axis, splitting by
-            # that exact same axis creates a self-split that distorts chart shape.
-            if kind in _REDUNDANT_SELF_SPLIT_METRICS_BY_KIND:
-                redundant_metrics = _REDUNDANT_SELF_SPLIT_METRICS_BY_KIND[kind]
-                if any(metric in metric_codes for metric in redundant_metrics):
-                    changed = True
-                    continue
-
-            if kind != "CANONICAL":
-                normalized_splits.append(split)
-                continue
-
-            mapped_kind = split_kind_for_group_by(split.field or "")
-            if mapped_kind == "CANONICAL":
-                normalized_splits.append(split)
-                continue
-
-            redundant_metrics = _REDUNDANT_SELF_SPLIT_METRICS_BY_KIND.get(mapped_kind)
-            if redundant_metrics and any(metric in metric_codes for metric in redundant_metrics):
-                changed = True
-                continue
-
-            replacement = SplitSpec(
-                kind=mapped_kind,
-                field=split.field if mapped_kind == "BOOLEAN" else None,
-                categories=list(split.categories) if split.categories is not None else None,
-                buckets=list(split.buckets) if split.buckets is not None else None,
-            )
-            normalized_splits.append(replacement)
-            changed = True
-
-        if changed:
-            semantics.splits = normalized_splits or None
-
+        metrics = {str(metric.metric).upper() for metric in chart.metrics or []}
+        kept = [split for split in chart.semantics.splits if split.kind not in _SELF_SPLIT_KINDS & metrics]
+        chart.semantics.splits = kept or None
     return plan
 
 
@@ -1715,6 +1663,19 @@ def _validate_options_added_up(plan: AnalysisPlan, language: Optional[str]) -> O
                 notice=Notice(key=key, params={"metric": names}),
             )
     return None
+
+
+def _validate_groupings_are_available(plan: AnalysisPlan) -> Optional[VisualizationRequestOutcome]:
+    names = unavailable_groupings(plan)
+    if not names:
+        return None
+    return VisualizationRequestOutcome(
+        decision="clarify",
+        reason="unsupported_group_by_dimension",
+        clarification_type="analysis_plan",
+        clarification_options=[],
+        notice=Notice(key="action.visualization.grouping_unavailable", params={"names": ", ".join(name.replace("_", " ").lower() for name in names)}),
+    )
 
 
 def _validate_statistical_plan_readiness(plan: AnalysisPlan) -> Optional[VisualizationRequestOutcome]:
@@ -2233,6 +2194,11 @@ def orchestrate_visualization_request(
             if stats_validation is not None:
                 logger.info("Returning statistical validation result")
                 return stats_validation
+
+            ungrouped = _validate_groupings_are_available(plan)
+            if ungrouped is not None:
+                logger.info("Orchestrator clarify on the plan: %s", ungrouped.reason)
+                return ungrouped
 
             added_up = _validate_options_added_up(plan, language)
             if added_up is not None:

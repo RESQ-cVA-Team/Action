@@ -168,7 +168,7 @@ def _clarification_prompt(
     fallback_message: Optional[str],
     notice: Optional[Notice] = None,
 ) -> tuple[str, List[Dict[str, str]]]:
-    if clarification_type == "chart_type" and notice is not None:
+    if notice is not None:
         buttons = [
             {"title": translate(_CHART_TYPE_BUTTON_KEYS[option], language=language), "payload": f'/generate_visualization{{"chart_type":"{option}"}}'}
             for option in clarification_options or []

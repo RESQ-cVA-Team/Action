@@ -1,0 +1,41 @@
+{
+  "category": "splits",
+  "user_utterance": "Previous chart plan (carry over everything except what the user explicitly changes):\n{\n  \"charts\": [\n    {\n      \"chart_type\": \"LINE\",\n      \"semantics\": {\n        \"intent\": \"TREND\",\n        \"measure\": {\n          \"type\": \"MEDIAN\"\n        },\n        \"time\": {\n          \"grain\": \"QUARTER\"\n        }\n      },\n      \"metrics\": [\n        {\n          \"metric\": \"DTN\",\n          \"includeCategoryDetail\": false\n        }\n      ]\n    }\n  ]\n}\n\nUser's newest instruction:\nsplit it by stroke type",
+  "entities_detected": {
+    "metric": [
+      "DTN"
+    ],
+    "chart_type": [
+      "LINE"
+    ],
+    "group_by": [
+      "STROKE_TYPE"
+    ]
+  },
+  "assistant": {
+    "charts": [
+      {
+        "chart_type": "LINE",
+        "semantics": {
+          "intent": "TREND",
+          "measure": {
+            "type": "MEDIAN"
+          },
+          "time": {
+            "grain": "QUARTER"
+          },
+          "splits": [
+            {
+              "kind": "STROKE_TYPE"
+            }
+          ]
+        },
+        "metrics": [
+          {
+            "metric": "DTN"
+          }
+        ]
+      }
+    ]
+  }
+}

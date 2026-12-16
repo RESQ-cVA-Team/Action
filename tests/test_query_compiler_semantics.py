@@ -169,21 +169,6 @@ def test_chart_spec_requires_semantic_measure() -> None:
         )
 
 
-def test_canonical_split_rejects_unknown_field() -> None:
-    chart = S.ChartSpec(
-        chart_type="BAR",
-        metrics=[S.MetricSpec(metric="DTN")],
-        semantics=S.AnalysisSemanticsSpec(
-            intent="COMPARISON",
-            measure=S.MeasureSemanticsSpec(type="COUNT"),
-            splits=[S.SplitSpec(kind="CANONICAL", field="FOO", categories=[])],
-        ),
-    )
-
-    with pytest.raises(ValueError, match="FOO is not a valid CanonicalGroupByField"):
-        compile_chart_grouping(chart)
-
-
 def test_canonical_split_without_categories_groups_server_side() -> None:
     chart = S.ChartSpec(
         chart_type="BAR",

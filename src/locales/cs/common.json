@@ -25,6 +25,7 @@
       "next_metric_suggestion": "Chcete stejnou vizualizaci zobrazit pro {metric}?",
       "next_metric_button_clear": "Zobrazit {metric} (bez filtrů)",
       "next_metric_payload_clear": "Zobraz stejný graf pro {metric} bez filtrů",
+      "grouping_unavailable": "Graf nejde seskupit podle „{names}“. Dostupná seskupení: pohlaví, typ mrtvice, věk, NIHSS, předběžné oznámení záchranné služby, místo prvního kontaktu, oddělení IVT, metoda měření INR, trombolýza, trombektomie, léky před nástupem příznaků nebo období, například čtvrtletí.",
       "pie_of_overlapping_options": "{metric}: jeden případ může mít více možností, takže se jejich podíly překrývají a dohromady mohou přesáhnout 100 %. Koláčový graf by je ukázal jako části jednoho celku, kterými nejsou. Sloupcový graf ukáže podíl případů u každé možnosti.",
       "waterfall_of_overlapping_options": "{metric}: jeden případ může mít více možností, takže se jejich podíly překrývají a dohromady mohou přesáhnout 100 %. Waterfall chart by je sečetl do jednoho součtu a tyto případy by započítal víckrát. Sloupcový graf ukáže podíl případů u každé možnosti.",
       "show_as_bar_chart": "Zobrazit jako sloupcový graf"
@@ -88,7 +89,6 @@
     },
     "notes": {
       "prefix": "Poznámka: {text}",
-      "groupings_ignored": "Požadované seskupení není k dispozici, graf proto podle něj seskupen není.",
       "not_loaded": "{labels} se nepodařilo načíst, v grafu proto chybí.",
       "no_data": "Pro {labels} nejsou k dispozici žádná data, v grafu proto chybí.",
       "empty_series_left_out": "{names} v tomto rozsahu nemá žádná data, v grafu proto chybí.",

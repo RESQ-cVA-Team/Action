@@ -2,9 +2,8 @@ import unittest
 
 from src.actions import guided_visualization_validation as gv
 from src.actions.guided_visualization_validation import build_guided_plan
-from src.domain.langchain.schema import AnalysisPlan, AnalysisSemanticsSpec, ChartSpec, MeasureSemanticsSpec, MetricSpec, SplitSpec
+from src.domain.langchain.schema import ChartSpec
 from src.executors.planning.query_compiler import compile_chart_grouping
-from src.planners.langchain.request_orchestrator import _normalize_plan_semantic_splits
 from src.shared.ssot_loader import get_canonical_values
 
 
@@ -70,23 +69,6 @@ class GuidedVisualizationSemanticsTests(unittest.TestCase):
         dispatcher = _Dispatcher()
         self.assertEqual(gv.validate_group_by_slot("hospital", dispatcher, _Tracker()), {"group_by": None})
         self.assertIn("can't be grouped by hospital", dispatcher.messages[0])
-
-    def test_planned_canonical_yes_no_split_becomes_boolean(self) -> None:
-        plan = AnalysisPlan(
-            charts=[
-                ChartSpec(
-                    chart_type="BAR",
-                    metrics=[MetricSpec(metric="DTN")],
-                    semantics=AnalysisSemanticsSpec(
-                        intent="COMPARISON",
-                        measure=MeasureSemanticsSpec(type="MEDIAN"),
-                        splits=[SplitSpec(kind="CANONICAL", field="THROMBECTOMY")],
-                    ),
-                )
-            ]
-        )
-        split = _normalize_plan_semantic_splits(plan).charts[0].semantics.splits[0]
-        self.assertEqual((split.kind, split.field), ("BOOLEAN", "THROMBECTOMY"))
 
 
 if __name__ == "__main__":

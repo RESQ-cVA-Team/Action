@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from itertools import product
 from typing import Any, List, Optional, Sequence, Tuple, cast
@@ -28,10 +27,8 @@ from src.domain.langchain.schema import (
 )
 from src.executors.chart_text import chart_text, range_text
 from src.executors.planning.time_buckets import grain_buckets, iso_date, window_dates
-from src.shared.ssot_loader import get_boolean_label, get_sex_label, get_ssot_items, get_stroke_label
+from src.shared.ssot_loader import get_boolean_label, get_sex_label, get_stroke_label
 from src.util.coalesce import coalesce
-
-logger = logging.getLogger(__name__)
 
 
 def _bool_values_from_categories(categories: Optional[List[str]]) -> Optional[List[bool]]:
@@ -132,59 +129,15 @@ def _group_by_from_semantics(chart: S.ChartSpec) -> Optional[List[GroupBySpec]]:
             groups.append(GroupByNIHSS(buckets=split.buckets))
             continue
 
-
         raise ValueError(f"Unsupported semantic split kind: {kind}")
 
     return groups
 
 
-def _compiler_log_context(event: str, operation: str, **fields: Any) -> dict[str, dict[str, Any]]:
-    context: dict[str, Any] = {
-        "event": event,
-        "operation": operation,
-        "outcome": "failure",
-    }
-    for key, value in fields.items():
-        if value is None:
-            continue
-        context[key] = value
-    return {"log_context": context}
-
-
-def _groupby_type_values() -> set[str]:
-    # GroupByType.yml also catalogs group-by dimensions Action only supports
-    # via client-side synthesis (supported_by: internal, e.g. SEX_TYPE,
-    # STROKE_TYPE, time grains) alongside the handful the server actually
-    # accepts as a native groupBy parameter (supported_by: api). Only the
-    # latter belong in the server-side-supported set this function name
-    # promises -- otherwise a synthetic dimension gets mistaken for native and
-    # skips the per-category filter fan-out entirely.
-    try:
-        items = get_ssot_items("GroupByType.yml")
-        return {str(item.get("canonical")).upper() for item in items if item.get("supported_by") == "api" and item.get("canonical")}
-    except Exception:
-        logger.debug(
-            "Failed to enumerate server-supported group-by fields; using empty supported-field set",
-            exc_info=True,
-            extra=_compiler_log_context(
-                event="query_compiler.groupby_type_values.fallback",
-                operation="_groupby_type_values",
-            ),
-        )
-        return set()
-
-
-_SUPPORTED_GROUPBY_FIELDS = _groupby_type_values()
-
-
-def is_server_groupby_supported(field: str) -> bool:
-    return (field or "").upper() in _SUPPORTED_GROUPBY_FIELDS
-
-
 def _resolve_server_groupby_field(spec: GroupBySpec) -> Optional[str]:
     if isinstance(spec, GroupByCanonicalField):
         field = (spec.field or "").upper()
-        return field if field in _SUPPORTED_GROUPBY_FIELDS else None
+        return field if field in S.SPLIT_FIELDS["CANONICAL"] else None
 
     candidates: List[str] = []
     if isinstance(spec, GroupBySex):
@@ -193,7 +146,7 @@ def _resolve_server_groupby_field(spec: GroupBySpec) -> Optional[str]:
         candidates = ["STROKE_TYPE"]
 
     for candidate in candidates:
-        if candidate in _SUPPORTED_GROUPBY_FIELDS:
+        if candidate in S.SPLIT_FIELDS["CANONICAL"]:
             return candidate
     return None
 

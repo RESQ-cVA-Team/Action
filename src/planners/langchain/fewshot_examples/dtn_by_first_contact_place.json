@@ -3,10 +3,14 @@
   "user_utterance": "Show me a line graph of DTN grouped by first contact place",
   "entities_detected": {
     "metric": [
-      "DTN"
+      "DTN",
+      "FIRST_CONTACT_PLACE"
     ],
     "chart_type": [
       "LINE"
+    ],
+    "group_by": [
+      "FIRST_CONTACT_PLACE"
     ]
   },
   "assistant": {

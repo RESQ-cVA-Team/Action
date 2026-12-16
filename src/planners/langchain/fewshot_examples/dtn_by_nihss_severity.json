@@ -7,6 +7,9 @@
     ],
     "chart_type": [
       "BAR"
+    ],
+    "group_by": [
+      "NIHSS"
     ]
   },
   "assistant": {

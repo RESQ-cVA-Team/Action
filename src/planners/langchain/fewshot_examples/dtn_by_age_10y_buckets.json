@@ -3,10 +3,12 @@
   "user_utterance": "Show me DTN grouped by age in 10-year buckets",
   "entities_detected": {
     "metric": [
-      "DTN"
+      "DTN",
+      "AGE"
     ],
-    "chart_type": [
-      "BAR"
+    "group_by": [
+      "AGE",
+      "YEAR"
     ]
   },
   "assistant": {

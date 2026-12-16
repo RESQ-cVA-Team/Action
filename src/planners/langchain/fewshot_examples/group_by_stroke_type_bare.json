@@ -2,14 +2,15 @@
   "category": "splits",
   "user_utterance": "Show me a line chart of DTN grouped by stroke type",
   "entities_detected": {
-    "stroke_type": [
-      "stroke type"
-    ],
     "metric": [
-      "DTN"
+      "DTN",
+      "STROKE_TYPE"
     ],
     "chart_type": [
       "LINE"
+    ],
+    "group_by": [
+      "STROKE_TYPE"
     ]
   },
   "assistant": {
