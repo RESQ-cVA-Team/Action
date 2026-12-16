@@ -169,7 +169,7 @@ class AndFilter(BaseModel):
     """
 
     type: Literal["AndFilter"] = "AndFilter"
-    and_: List["FilterNode"]
+    and_: List["FilterNode"] = Field(min_length=1)
 
 
 class OrFilter(BaseModel):
@@ -181,7 +181,7 @@ class OrFilter(BaseModel):
     """
 
     type: Literal["OrFilter"] = "OrFilter"
-    or_: List["FilterNode"]
+    or_: List["FilterNode"] = Field(min_length=1)
 
 
 class NotFilter(BaseModel):
@@ -271,8 +271,8 @@ FilterNode = Union[
 
 
 def _normalize_filter_node(value: Any) -> Any:
-    """A list of filters is their AndFilter; an empty list or object is no filter."""
-    if value == {}:
+    """A list of filters is their AndFilter; an empty list, object or AndFilter is no filter."""
+    if value == {} or value == {"type": "AndFilter", "and_": []}:
         return None
     if not isinstance(value, list):
         return value

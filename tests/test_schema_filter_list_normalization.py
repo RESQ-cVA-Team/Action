@@ -1,5 +1,7 @@
 import unittest
 
+from pydantic import ValidationError
+
 from src.domain.langchain.schema import AnalysisPlan, ChartSpec, StatisticalTestSpec
 from src.planners.langchain.request_orchestrator import _split_mixed_unit_charts
 
@@ -38,10 +40,16 @@ class FilterListNormalizationTests(unittest.TestCase):
         self.assertEqual(chart.filters.type, "AndFilter")
         self.assertEqual(len(chart.filters.and_), 2)
 
-    def test_empty_list_or_object_normalizes_to_none(self) -> None:
-        for empty in ([], {}):
+    def test_empty_list_object_or_and_filter_normalizes_to_none(self) -> None:
+        for empty in ([], {}, {"type": "AndFilter", "and_": []}):
             chart = ChartSpec.model_validate({"chart_type": "LINE", "filters": empty, "metrics": [{"metric": "DTN"}]})
             self.assertIsNone(chart.filters)
+
+    def test_a_filter_of_nothing_inside_another_is_rejected(self) -> None:
+        for nested in ({"type": "AndFilter", "and_": []}, {"type": "OrFilter", "or_": []}):
+            filters = {"type": "AndFilter", "and_": [{"type": "SexFilter", "value": "MALE"}, nested]}
+            with self.assertRaises(ValidationError):
+                ChartSpec.model_validate({"chart_type": "LINE", "filters": filters, "metrics": [{"metric": "DTN"}]})
 
     def test_bare_object_is_unaffected(self) -> None:
         chart = ChartSpec.model_validate(
