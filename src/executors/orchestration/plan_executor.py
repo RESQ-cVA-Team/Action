@@ -993,6 +993,14 @@ def _overlapping_options_notices(plan: AnalysisPlan, language: str) -> List[Noti
     return [Notice(key="action.notes.options_overlap", params={"metric": get_metric_name(code, language)}) for code in sorted(overlapping)]
 
 
+def _sex_not_recorded_notices(plan: AnalysisPlan, language: str) -> List[Notice]:
+    """A chart by sex whose groups the user didn't name shows men and women."""
+    splits = [split for chart in plan.charts or [] for split in (chart.semantics.splits if chart.semantics else None) or []]
+    if not any(split.kind == "SEX" and not split.categories for split in splits):
+        return []
+    return [Notice(key="action.notes.sex_not_recorded", params={"metric": get_metric_name("SEX", language)})]
+
+
 def _is_box(chart: Any) -> bool:
     return str(getattr(chart, "chart_type", "") or "").upper() == "BOX"
 
@@ -1288,6 +1296,7 @@ async def execute_plan_async(
 
     plan_charts = coalesce(plan.charts, [])
     response.warnings.extend(_overlapping_options_notices(plan, language))
+    response.warnings.extend(_sex_not_recorded_notices(plan, language))
 
     try:
         estimated_queries = estimate_query_count_for_plan(plan)

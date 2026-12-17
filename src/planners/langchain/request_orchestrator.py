@@ -25,6 +25,7 @@ from src.domain.langchain.schema import (
     TimeSemanticsSpec,
     ValueSpec,
     overlapping_options,
+    selects_unrecorded_sex,
     unavailable_groupings,
 )
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, is_llm_service_error
@@ -1380,6 +1381,18 @@ def _validate_groupings_are_available(plan: AnalysisPlan) -> Optional[Visualizat
     )
 
 
+def _validate_sex_is_selectable(plan: AnalysisPlan, language: Optional[str]) -> Optional[VisualizationRequestOutcome]:
+    if not selects_unrecorded_sex(plan):
+        return None
+    return VisualizationRequestOutcome(
+        decision="clarify",
+        reason="unsupported_filter",
+        clarification_type="analysis_plan",
+        clarification_options=[],
+        notice=Notice(key="action.visualization.sex_not_selectable", params={"metric": ssot_loader.get_metric_name("SEX", language)}),
+    )
+
+
 def _validate_statistical_plan_readiness(plan: AnalysisPlan) -> Optional[VisualizationRequestOutcome]:
     logger.info("Entering _validate_statistical_plan_readiness")
     tests = list(plan.statistical_tests or [])
@@ -1923,10 +1936,10 @@ def orchestrate_visualization_request(
                 logger.info("Returning statistical validation result")
                 return stats_validation
 
-            ungrouped = _validate_groupings_are_available(plan)
-            if ungrouped is not None:
-                logger.info("Orchestrator clarify on the plan: %s", ungrouped.reason)
-                return ungrouped
+            for unavailable in (_validate_groupings_are_available(plan), _validate_sex_is_selectable(plan, language)):
+                if unavailable is not None:
+                    logger.info("Orchestrator clarify on the plan: %s", unavailable.reason)
+                    return unavailable
 
             added_up = _validate_options_added_up(plan, language)
             if added_up is not None:
