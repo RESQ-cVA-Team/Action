@@ -1,4 +1,4 @@
-FROM rasa/rasa-sdk:3.21.0@sha256:4a80e0e80b4e7c9af9e57ed78387dba24e92dfcfad4e5ccd7353e12c587405b3 AS deps
+FROM rasa/rasa-sdk:3.22.2@sha256:c32f80ca15281857379f31bdded027a8db7fa7bf5b56191ecd60e2675ea01127 AS deps
 
 USER root
 
@@ -9,7 +9,7 @@ COPY requirements.txt .
 RUN pip wheel --no-cache-dir --wheel-dir /tmp/wheels -r requirements.txt
 
 
-FROM rasa/rasa-sdk:3.21.0@sha256:4a80e0e80b4e7c9af9e57ed78387dba24e92dfcfad4e5ccd7353e12c587405b3
+FROM rasa/rasa-sdk:3.22.2@sha256:c32f80ca15281857379f31bdded027a8db7fa7bf5b56191ecd60e2675ea01127
 
 USER root
 
