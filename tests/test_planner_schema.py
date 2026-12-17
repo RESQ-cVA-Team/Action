@@ -12,7 +12,7 @@ def test_the_planner_sees_every_object_of_the_plan_once() -> None:
 
 def test_the_planner_sees_required_fields_and_allowed_values() -> None:
     lines = SCHEMA_DESCRIPTION.splitlines()
-    assert 'NIHSSFilter { operator: EQ|GE|GT|LE|LT|NE; type: "NIHSSFilter"; value: number }' in lines
+    assert 'NIHSSFilter { operator: EQ|GE|GT|LE|LT|NE; type: "NIHSSFilter"; value: number, the NIHSS at admission }' in lines
     assert "DataOriginSpec { provider_id?: [integer]; provider_group_id?: [integer] }" in lines
     assert any(line.startswith("MetricSpec {") and "categories?: [METRIC_OPTIONS key]" in line for line in lines)
     split = next(line for line in lines if line.startswith("SplitSpec {"))

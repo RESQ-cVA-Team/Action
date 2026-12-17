@@ -156,7 +156,7 @@ class NIHSSFilter(PlanModel):
 
     operator: str = _allowed(_enum_allowed_values(OperatorType))
     type: Literal["NIHSSFilter"] = "NIHSSFilter"
-    value: float
+    value: float = Field(json_schema_extra={"x-planner-type": "number, the NIHSS at admission"})
 
     @field_validator("operator")
     def validate_operator_type(cls, v: str) -> str:
@@ -265,6 +265,19 @@ class BooleanFilter(PlanModel):
         return v_norm
 
 
+class UnavailableFilter(PlanModel):
+    """
+    A condition on the patients that no other filter expresses. Its plan is not
+    run: the user is told that it is not available (`unavailable_filters`).
+
+    Attributes:
+        name: The condition in the user's words ("arrived by ambulance").
+    """
+
+    type: Literal["UnavailableFilter"] = "UnavailableFilter"
+    name: str = Field(min_length=1, json_schema_extra={"x-planner-type": "a condition no other filter expresses, in the user's words"})
+
+
 FilterNode = Annotated[
     Union[
         AndFilter,
@@ -275,6 +288,7 @@ FilterNode = Annotated[
         SexFilter,
         StrokeFilter,
         BooleanFilter,
+        UnavailableFilter,
     ],
     # An invalid filter is reported for its own type, not once for every type.
     Field(discriminator="type"),
@@ -720,6 +734,11 @@ def plan_filters(plan: "AnalysisPlan") -> List[Any]:
 def selects_unrecorded_sex(plan: "AnalysisPlan") -> bool:
     """Whether a plan filters on patients whose sex isn't recorded."""
     return any(isinstance(leaf, SexFilter) and leaf.value == UNSELECTABLE_SEX for leaf in plan_filters(plan))
+
+
+def unavailable_filters(plan: "AnalysisPlan") -> List[str]:
+    """The conditions a plan names that no filter expresses, in the user's words."""
+    return list(dict.fromkeys(leaf.name for leaf in plan_filters(plan) if isinstance(leaf, UnavailableFilter)))
 
 
 class AxisSemanticsSpec(PlanModel):
