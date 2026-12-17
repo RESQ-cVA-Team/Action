@@ -116,7 +116,14 @@ ChartType = _load_chart_or_test_enum("ChartType.yml")
 StatisticalTestType = _load_chart_or_test_enum("StatisticalTestType.yml")
 
 
-class AgeFilter(BaseModel):
+class PlanModel(BaseModel):
+    """A part of the plan. A field it doesn't have is an error: ignored, a
+    filter written one level too deep would leave the chart of everyone."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+
+class AgeFilter(PlanModel):
     """
     Filter for patient age using an operator and a numeric value.
 
@@ -138,7 +145,7 @@ class AgeFilter(BaseModel):
         return v_norm
 
 
-class NIHSSFilter(BaseModel):
+class NIHSSFilter(PlanModel):
     """
     Filter for NIHSS score using an operator and a numeric value.
 
@@ -160,7 +167,7 @@ class NIHSSFilter(BaseModel):
         return v_norm
 
 
-class AndFilter(BaseModel):
+class AndFilter(PlanModel):
     """
     Logical AND of multiple filter nodes.
 
@@ -172,7 +179,7 @@ class AndFilter(BaseModel):
     and_: List["FilterNode"] = Field(min_length=1)
 
 
-class OrFilter(BaseModel):
+class OrFilter(PlanModel):
     """
     Logical OR of multiple filter nodes.
 
@@ -184,7 +191,7 @@ class OrFilter(BaseModel):
     or_: List["FilterNode"] = Field(min_length=1)
 
 
-class NotFilter(BaseModel):
+class NotFilter(PlanModel):
     """
     Logical NOT of a filter node.
 
@@ -196,7 +203,7 @@ class NotFilter(BaseModel):
     not_: "FilterNode"
 
 
-class SexFilter(BaseModel):
+class SexFilter(PlanModel):
     """
     Filter for patient sex.
 
@@ -216,7 +223,7 @@ class SexFilter(BaseModel):
         return v_norm
 
 
-class StrokeFilter(BaseModel):
+class StrokeFilter(PlanModel):
     """
     Filter for stroke type.
 
@@ -236,7 +243,7 @@ class StrokeFilter(BaseModel):
         return v_norm
 
 
-class BooleanFilter(BaseModel):
+class BooleanFilter(PlanModel):
     """
     Filter for boolean fields.
 
@@ -308,7 +315,7 @@ class GroupBySex(HashableBaseModel):
         return v
 
 
-class Bucket(BaseModel):
+class Bucket(PlanModel):
     """
     Represents a bucket for grouping (e.g., age or NIHSS score range).
 
@@ -371,7 +378,7 @@ TIME_INTERVALS: Set[str] = {"DAY", "WEEK", "BIWEEK", "MONTH", "QUARTER", "YEAR"}
 TIME_ALIGNMENT: Set[str] = {"CALENDAR", "FISCAL"}
 
 
-class TimeWindow(BaseModel):
+class TimeWindow(PlanModel):
     """
     Relative time window specification.
 
@@ -391,7 +398,7 @@ class TimeWindow(BaseModel):
         return v_norm
 
 
-class TimeRange(BaseModel):
+class TimeRange(PlanModel):
     """
     Absolute time range specification.
 
@@ -572,7 +579,7 @@ AxisRoleType = [
 ]
 
 
-class MeasureSemanticsSpec(BaseModel):
+class MeasureSemanticsSpec(PlanModel):
     """Semantic description of what value should be computed for chart output."""
 
     type: str = _allowed(MeasureType)
@@ -585,7 +592,7 @@ class MeasureSemanticsSpec(BaseModel):
         return v_norm
 
 
-class TimeSemanticsSpec(BaseModel):
+class TimeSemanticsSpec(PlanModel):
     """A chart's period and its grain. The window is the period, with or
     without a grain; the grain cuts it into a series over time."""
 
@@ -614,7 +621,7 @@ class TimeSemanticsSpec(BaseModel):
 UNSELECTABLE_SEX = "UNKNOWN"
 
 
-class SplitSpec(BaseModel):
+class SplitSpec(PlanModel):
     """Semantic split/cohort instruction for analysis.
 
     This is planner-facing semantics. Backend groupBy selection is handled by
@@ -697,7 +704,7 @@ def selects_unrecorded_sex(plan: "AnalysisPlan") -> bool:
     return any(isinstance(leaf, SexFilter) and leaf.value == UNSELECTABLE_SEX for entry in filtered for leaf in _filter_leaves(entry.filters))
 
 
-class AxisSemanticsSpec(BaseModel):
+class AxisSemanticsSpec(PlanModel):
     """Optional advanced axis override for planner output semantics."""
 
     role: str = _allowed(AxisRoleType)
@@ -737,7 +744,7 @@ class AxisSemanticsSpec(BaseModel):
         return None if v is None else _metric_code(v)
 
 
-class AnalysisSemanticsSpec(BaseModel):
+class AnalysisSemanticsSpec(PlanModel):
     """Planner-facing semantic analysis contract for a chart request."""
 
     intent: str = _allowed(AnalysisIntentType)
@@ -747,8 +754,6 @@ class AnalysisSemanticsSpec(BaseModel):
     x_axis: Optional[AxisSemanticsSpec] = Field(default=None, alias="xAxis")
     y_axis: Optional[AxisSemanticsSpec] = Field(default=None, alias="yAxis")
 
-    model_config = ConfigDict(populate_by_name=True)
-
     @field_validator("intent")
     def validate_intent(cls, v: str) -> str:
         v_norm = (v or "").strip().upper()
@@ -757,10 +762,8 @@ class AnalysisSemanticsSpec(BaseModel):
         return v_norm
 
 
-class DataOriginSpec(BaseModel):
+class DataOriginSpec(PlanModel):
     """Data origin scope for a metric/chart query."""
-
-    model_config = ConfigDict(populate_by_name=True)
 
     provider_id: Optional[List[int]] = Field(default=None, alias="providerId", description="Provider IDs to query.")
     provider_group_id: Optional[List[int]] = Field(
@@ -802,14 +805,12 @@ _ORIGIN_SCOPE_TYPES = {
 _SCOPES_WITHOUT_VALUE = {"mine", "all_accessible"}
 
 
-class OriginScopeSpec(BaseModel):
+class OriginScopeSpec(PlanModel):
     """Semantic data-origin reference resolved at execution time.
 
     This allows planner outputs to remain user-intent oriented (e.g., "mine",
     "country code", "hospital name") while execution resolves concrete IDs.
     """
-
-    model_config = ConfigDict(populate_by_name=True)
 
     scope_type: str = _allowed(_ORIGIN_SCOPE_TYPES, alias="scopeType")
     value: Optional[Any] = None
@@ -850,7 +851,7 @@ class OriginScopeSpec(BaseModel):
         return self
 
 
-class MetricSpec(BaseModel):
+class MetricSpec(PlanModel):
     """
     Specification for a metric to be analyzed or visualized.
 
@@ -872,8 +873,6 @@ class MetricSpec(BaseModel):
         description="For an Enum metric, the option keys counted together when the user asks about some of its options "
         "(CT imaging: ct, ct_cta, ct_cta_perfusion). None shows every option on its own.",
     )
-
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     @field_validator("metric")
     def validate_metric_type(cls, v: str) -> str:
@@ -915,10 +914,8 @@ def overlapping_options(entries: List[MetricSpec]) -> List[str]:
     return sorted(code for code, options in shown.items() if len(options) > 1)
 
 
-class NumericValueDomainSpec(BaseModel):
+class NumericValueDomainSpec(PlanModel):
     """Optional numeric domain override for chart metric requests."""
-
-    model_config = ConfigDict(populate_by_name=True)
 
     lower_bound: Optional[int] = Field(default=None, alias="lowerBound")
     upper_bound: Optional[int] = Field(default=None, alias="upperBound")
@@ -930,10 +927,8 @@ class NumericValueDomainSpec(BaseModel):
         return self
 
 
-class NumericBucketingSpec(BaseModel):
+class NumericBucketingSpec(PlanModel):
     """Optional bucketing override for chart metric requests."""
-
-    model_config = ConfigDict(populate_by_name=True)
 
     bucket_count: Optional[int] = Field(default=None, alias="bucketCount")
     bucket_size: Optional[int] = Field(default=None, alias="bucketSize")
@@ -949,10 +944,8 @@ class NumericBucketingSpec(BaseModel):
         return self
 
 
-class NumericResolutionSpec(BaseModel):
+class NumericResolutionSpec(PlanModel):
     """Chart-level numeric request controls shared by all metrics in the chart."""
-
-    model_config = ConfigDict(populate_by_name=True)
 
     value_domain: Optional[NumericValueDomainSpec] = Field(default=None, alias="valueDomain")
     bucketing: Optional[NumericBucketingSpec] = None
@@ -965,7 +958,7 @@ COMPARE_PATIENT_GROUPS = (
 )
 
 
-class ChartSpec(BaseModel):
+class ChartSpec(PlanModel):
     """
     Specification for a chart to be generated.
 
@@ -982,11 +975,15 @@ class ChartSpec(BaseModel):
     metrics: List[MetricSpec]
     numeric_resolution: Optional[NumericResolutionSpec] = Field(default=None, alias="numericResolution")
 
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
-
     @field_validator("filters", mode="before")
     def normalize_filters(cls, v: Any) -> Any:
         return _normalize_filter_node(v)
+
+    @field_validator("semantics", mode="before")
+    def validate_semantics_take_no_filters(cls, v: Any) -> Any:
+        if isinstance(v, dict) and v.get("filters"):
+            raise ValueError("semantics takes no filters. Give them as the chart's own filters, beside semantics and metrics.")
+        return v
 
     @field_validator("metrics", mode="before")
     def validate_metrics_take_no_filters(cls, v: Any) -> Any:
@@ -1037,7 +1034,7 @@ class CohortSpec(MetricSpec):
         return _normalize_filter_node(v)
 
 
-class StatisticalTestSpec(BaseModel):
+class StatisticalTestSpec(PlanModel):
     """
     Specification for a statistical test to be performed.
 
@@ -1087,8 +1084,6 @@ class ValueSpec(MetricSpec):
     )
     filters: Optional[FilterNode] = None
 
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
-
     @field_validator("filters", mode="before")
     def normalize_filters(cls, v: Any) -> Any:
         return _normalize_filter_node(v)
@@ -1115,7 +1110,7 @@ class ValueSpec(MetricSpec):
 AnswerForm = Literal["number", "chart", "test"]
 
 
-class AnalysisPlan(BaseModel):
+class AnalysisPlan(PlanModel):
     """
     The top-level plan object returned by the planner.
 
