@@ -259,7 +259,7 @@ class GraphQLQueryGenerator:
 
         metric_fields: List[str] = []
         for metric in request.metrics:
-            metric_fields.append(GraphQLQueryGenerator._generate_metric_field(metric))
+            metric_fields.append(GraphQLQueryGenerator._generate_metric_field(metric, per_period=isinstance(request.time_period, list)))
 
         if request.include_general_stats:
             metric_fields.append("""
@@ -369,8 +369,9 @@ class GraphQLQueryGenerator:
                 return "{}"
 
     @staticmethod
-    def _generate_metric_field(metric: MetricRequest) -> str:
-        """Generate GraphQL field for a metric request"""
+    def _generate_metric_field(metric: MetricRequest, *, per_period: bool = False) -> str:
+        """Generate GraphQL field for a metric request; with several periods,
+        each row names the one it covers."""
 
         alias = metric.response_alias
 
@@ -417,6 +418,14 @@ class GraphQLQueryGenerator:
                         normalizedPercents
                     }}
                 }}
+            """)
+
+        if per_period:
+            kpi_group_fields.append("""
+                timePeriod {
+                    startDate
+                    endDate
+                }
             """)
 
         if metric.include_grouping:
