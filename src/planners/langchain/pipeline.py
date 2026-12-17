@@ -298,7 +298,7 @@ def planner_schema(model: Type[Any]) -> str:
 
     schema = model.model_json_schema(by_alias=False)
     defs: Dict[str, Any] = schema.get("$defs", {})
-    filter_refs = {cls.__name__ for cls in get_args(FilterNode)}
+    filter_refs = {cls.__name__ for cls in get_args(get_args(FilterNode)[0])}
 
     def ref_name(node: Dict[str, Any]) -> Optional[str]:
         ref = node.get("$ref")
