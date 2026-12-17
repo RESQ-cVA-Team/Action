@@ -1,0 +1,31 @@
+{
+  "user_utterance": "What was the median DTN in 2025 for all hospitals?",
+  "entities_detected": {
+    "hospital_scope_reference": [
+      "all hospitals"
+    ],
+    "metric": [
+      "DTN"
+    ],
+    "date": [
+      "2025"
+    ]
+  },
+  "assistant": {
+    "values": [
+      {
+        "metric": "DTN",
+        "originScope": {
+          "scopeType": "all_accessible"
+        },
+        "measure": {
+          "type": "MEDIAN"
+        },
+        "period": {
+          "start_date": "2025-01-01",
+          "end_date": "2025-12-31"
+        }
+      }
+    ]
+  }
+}
