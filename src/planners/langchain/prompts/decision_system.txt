@@ -57,5 +57,12 @@ Rules:
   metric, not a request to choose between two). Only treat a metric as
   genuinely ambiguous when ENTITIES_JSON does NOT already contain a resolved
   metric for it.
+- When "metric" in ENTITIES_JSON lists several metrics, all of them are wanted: one
+  answer can show or compare several ("compare A and B per quarter"), and one can be
+  what another is grouped by ("A by B"). Never ask which of them is meant or comes
+  first. Only "A or B" is a choice ("ambiguous_request"): ask which one. A request
+  without a metric still needs one.
+- "Compare A between X and Y" or "compare A of X with Y" has all it needs: one metric and the
+  groups, hospitals or averages to compare it for. Never ask which A or which of them is meant.
 - Quarter, month and year references ("Q1 2023", "March 2025", "2024") are valid period values, never "invalid_date_format"; that reason is only for dates that cannot exist (month 13, day 40).
 - Do not include markdown or prose outside JSON.
