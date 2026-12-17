@@ -8,6 +8,15 @@ from src.shared import ssot_loader
 
 # Option names that do not say which metric is meant.
 _GENERIC_OPTION_NAMES = {"yes", "no", "other", "none", "unknown", "unknown or other", "not done", "not applicable", "not required", "not available"}
+# Metrics of one measurement, told apart by when it is taken or by which of its values.
+METRIC_FAMILIES = (
+    ("ADMISSION_NIHSS", "DISCHARGE_NIHSS"),
+    ("PRESTROKE_MRS", "DISCHARGE_MRS", "THREE_MONTH_MRS"),
+    ("SYSTOLIC_PRESSURE", "DIASTOLIC_PRESSURE"),
+    ("DAY_1_TEMPERATURE_CHECKS", "DAY_2_TEMPERATURE_CHECKS", "DAY_3_TEMPERATURE_CHECKS"),
+    ("DAY_1_HYPERGLYCEMIA_CHECKS", "DAY_2_HYPERGLYCEMIA_CHECKS", "DAY_3_HYPERGLYCEMIA_CHECKS"),
+    ("DTG_PRIMARY", "DTG_SECONDARY"),
+)
 # Separates the previous plan a follow-up is shown on from the message itself.
 NEWEST_INSTRUCTION = "User's newest instruction:"
 
@@ -74,3 +83,31 @@ def names_in_question(question: str, language: Optional[str]) -> tuple[List[str]
                 options.setdefault(code, [])
                 options[code] += [key for key in keys if key not in options[code]]
     return metrics, options
+
+
+@lru_cache(maxsize=8)
+def _family_names(language: Optional[str]) -> Dict[str, tuple[str, ...]]:
+    """What each family goes by: the end its metrics' SSOT names share, "nihss"
+    for "admission nihss" and "discharge nihss"."""
+    metadata = ssot_loader.get_metric_metadata()
+    families: Dict[str, tuple[str, ...]] = {}
+    for family in METRIC_FAMILIES:
+        for lang in {"en", (language or "en").lower()}:
+            endings: List[set[str]] = []
+            for code in family:
+                names = cast(Dict[str, List[str]], metadata[code]["names"]).get(lang) or []
+                words = [ssot_loader.normalize_metric_text_key(name).split() for name in names]
+                endings.append({" ".join(name[start:]) for name in words for start in range(1, len(name))})
+            shared = set.intersection(*endings)
+            families.update({name: family for name in shared if not any(longer.endswith(f" {name}") for longer in shared)})
+    return families
+
+
+def family_in_question(question: str, language: Optional[str]) -> Optional[tuple[str, ...]]:
+    """The one metric family the user names without saying which of its metrics is meant."""
+    words = f" {ssot_loader.normalize_metric_text_key(user_words(question))} "
+    families = {family for name, family in _family_names(language).items() if f" {name} " in words}
+    if len(families) != 1:
+        return None
+    (family,) = families
+    return None if set(family) & set(names_in_question(question, language)[0]) else family
