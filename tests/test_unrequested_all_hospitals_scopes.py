@@ -42,6 +42,11 @@ class UnrequestedAllHospitalsScopeTests(unittest.TestCase):
         ):
             self.assertEqual(_scopes(_drop_unrequested_all_hospitals_scopes(_test_plan(), question, entities)), ["all_accessible", "all_accessible"], question)
 
+    def test_a_country_the_nlu_passed_on_as_typed_does_not_fail_the_plan(self) -> None:
+        country = AnalysisPlan(charts=[ChartSpec(chart_type="LINE", metrics=[MetricSpec(metric="DTN", origin_scope=OriginScopeSpec(scopeType="country_code", value="CZ"))])])
+        for typed in ("Česku", "Grece"):
+            self.assertEqual(_scopes(_drop_unrequested_all_hospitals_scopes(country, f"DTN {typed}", {"country_code": [typed]})), ["country_code"])
+
     def test_a_previous_plan_of_my_hospital_does_not_carry_all_hospitals_over(self) -> None:
         mine = OriginScopeSpec(scopeType="mine")
         previous = AnalysisPlan(charts=[ChartSpec(chart_type="LINE", metrics=[MetricSpec(metric="ADMISSION_NIHSS", origin_scope=mine)])])
