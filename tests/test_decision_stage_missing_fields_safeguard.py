@@ -664,6 +664,28 @@ class RangeClarificationTests(unittest.TestCase):
         self.assertEqual(outcome.decision, "clarify")
 
 
+class ListedGroupsAreNotAChoiceTests(unittest.TestCase):
+    _BY_AGE = {"metric": ["DTN", "AGE"], "group_by": "AGE", "date": ["18-40", "41-60"], "age": "60", "age_lower": "60"}
+
+    def _run(self, entities=None, **reply):
+        response = {"decision": "reject", "reason": "ambiguous_request", "missing_fields": None, "clarification_type": None, "clarification_options": None, "message": "Which one?", **reply}
+        with patch("src.planners.langchain.request_orchestrator._invoke_chain", return_value=response):
+            return _decision_stage(question="DTN by age 18-40, 41-60 and over 60", entities=entities or self._BY_AGE, language="en")
+
+    def test_the_groups_or_the_grouping_offered_as_the_metric_proceed(self) -> None:
+        for kind, options in [("metric", ["18-40", "41-60", "over 60"]), ("metric", ["DTN", "AGE"]), ("metric_choice", ["DTN"]), (None, None)]:
+            for decision in ("clarify", "reject"):
+                with self.subTest(kind=kind, options=options, decision=decision):
+                    self.assertEqual(self._run(decision=decision, clarification_type=kind, clarification_options=options).decision, "proceed")
+
+    def test_two_metrics_by_age_are_still_a_choice(self) -> None:
+        outcome = self._run({"metric": ["DTN", "DIDO", "AGE"], "group_by": "AGE"}, clarification_type="metric", clarification_options=["DTN", "DIDO"])
+        self.assertEqual((outcome.decision, outcome.clarification_options), ("clarify", ["DTN", "DIDO"]))
+
+    def test_an_ambiguity_is_a_question_not_a_refusal(self) -> None:
+        self.assertEqual(self._run({"metric": "DTN"}).decision, "clarify")
+
+
 class ChartRequestNeedsOnlyAMetricTests(unittest.TestCase):
     _ASKS_FOR_A_TEST = {
         "decision": "clarify",
