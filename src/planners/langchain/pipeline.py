@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import re
 import time
 from concurrent.futures import TimeoutError as FuturesTimeoutError
@@ -18,7 +19,7 @@ from typing import (
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
-from src.domain.langchain.schema import COMPARE_PATIENT_GROUPS, AnalysisPlan, AndFilter, AnswerForm, FilterNode, OrFilter, SexFilter, StrokeFilter
+from src.domain.langchain.schema import COMPARE_PATIENT_GROUPS, AgeFilter, AnalysisPlan, AndFilter, AnswerForm, FilterNode, NIHSSFilter, OrFilter, SexFilter, StrokeFilter
 from src.planners.langchain.examples import FewShotExample, get_few_shot_examples
 from src.planners.langchain.llm_errors import is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm, get_llm_provider
@@ -197,20 +198,53 @@ def _assert_value_range_is_stated(plan: AnalysisPlan, question: str) -> None:
 
 
 def _assert_filters_fit_the_groups(plan: AnalysisPlan) -> None:
-    """A patient has one sex and one stroke type: filters that apply together
-    and name two of either keep nobody, and a comparison that accepts either
-    of two draws them as one series."""
+    """A patient has one sex, one stroke type, one age and one NIHSS: filters
+    that apply together and name two of them keep nobody. A comparison that
+    accepts either of two draws them as one series."""
     applied = [[entry.filters] for entry in [*(plan.charts or []), *(plan.values or [])]]
     applied += [[test.filters, cohort.filters] for test in plan.statistical_tests or [] for cohort in test.metrics]
     for filters in applied:
         for named in _groups_named(_required_filters(filters)):
             raise ValueError(f"Invalid AnalysisPlan: no patient is both {' and '.join(named)}. {COMPARE_PATIENT_GROUPS} A test compares them as one metrics entry each.")
+        _assert_range_selects(_required_filters(filters), as_number=bool(plan.values))
     for chart in plan.charts or []:
         if chart.semantics is None or chart.semantics.intent != "COMPARISON" or chart.semantics.splits:
             continue
         for node in _required_filters([chart.filters]):
             for named in _groups_named(node.or_ if isinstance(node, OrFilter) else []):
                 raise ValueError(f"Invalid AnalysisPlan: the filter draws {' and '.join(named)} as one series. {COMPARE_PATIENT_GROUPS}")
+
+
+def _range_bounds(filters: Sequence[FilterNode], filter_type: type[AgeFilter] | type[NIHSSFilter]) -> tuple[List[int], List[int]]:
+    """The lowest and highest whole numbers the bounds among the filters let through."""
+    bounds = [(node.operator, node.value) for node in filters if isinstance(node, filter_type)]
+    lowest = [math.floor(value) + 1 if operator == "GT" else math.ceil(value) for operator, value in bounds if operator in ("GE", "GT")]
+    highest = [math.ceil(value) - 1 if operator == "LT" else math.floor(value) for operator, value in bounds if operator in ("LE", "LT")]
+    return lowest, highest
+
+
+def _assert_range_selects(required: Sequence[FilterNode], as_number: bool) -> None:
+    """An age or NIHSS range lets some patients through and not all: "60 and
+    over" with "under 60" is nobody, "6 and over" or "up to 15" is everyone."""
+    for kind, filter_type in (("AGE", AgeFilter), ("NIHSS", NIHSSFilter)):
+        lowest, highest = _range_bounds(required, filter_type)
+        if lowest and highest and max(lowest) > min(highest):
+            over, under = (f'{{"type": "{filter_type.__name__}", "operator": "{operator}", "value": {max(lowest)}}}' for operator in ("GE", "LT"))
+            raise ValueError(
+                f"Invalid AnalysisPlan: no patient has {kind} {max(lowest)} or more and {min(highest)} or less. The patients over and under a value are two groups: "
+                + (
+                    f"give two values entries that differ in their filters only, one with {over} and one with {under}."
+                    if as_number
+                    else f"list the metric once, without a filter on {kind}, and set semantics.splits to one split with kind {kind} and two buckets that meet at {max(lowest)}."
+                )
+            )
+        for node in required:
+            lowest, highest = _range_bounds(node.or_ if isinstance(node, OrFilter) else [], filter_type)
+            if lowest and highest and min(lowest) <= max(highest) + 1:
+                raise ValueError(
+                    f"Invalid AnalysisPlan: every patient has {kind} {min(lowest)} or more, or {max(highest)} or less. A range between two values is an AndFilter of its bounds; "
+                    "several ranges are several groups, each its own bucket in a chart or its own values entry."
+                )
 
 
 def _groups_named(filters: Sequence[FilterNode]) -> List[List[str]]:
