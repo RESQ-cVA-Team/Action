@@ -233,6 +233,19 @@ def _range_bounds(filters: Sequence[FilterNode], filter_type: type[AgeFilter] | 
     return lowest, highest
 
 
+def _assert_bands_meet(plan: AnalysisPlan) -> None:
+    """A band's max is not in it: "18-40, 41-60" written with max 40 leaves out
+    the patients of exactly 40."""
+    for split in (split for chart in plan.charts or [] if chart.semantics for split in chart.semantics.splits or []):
+        bands = sorted(split.buckets or [], key=lambda band: band.min)
+        for band, above in zip(bands, bands[1:]):
+            if band.max is not None and above.min == band.max + 1:
+                raise ValueError(
+                    f"Invalid AnalysisPlan: patients with {split.kind} {band.max} are in no band, because max is the first value above a band. "
+                    f'For {band.min}-{band.max} give {{"min": {band.min}, "max": {above.min}}}, and the same for every other band with an upper end.'
+                )
+
+
 def _assert_range_selects(required: Sequence[FilterNode], as_number: bool) -> None:
     """An age or NIHSS range lets some patients through and not all: "60 and
     over" with "under 60" is nobody, "6 and over" or "up to 15" is everyone."""
@@ -677,6 +690,7 @@ def generate_analysis_plan(
                 left_out = conditions_left_out(plan, question, entities)
                 if left_out:
                     raise ValueError(f"The user asks about only some patients, but nothing in the plan uses {' or '.join(left_out)}. Filters that all apply go together in one AndFilter.")
+                _assert_bands_meet(plan)
                 _assert_categories_are_the_options_named(plan, options_named(question, entities, language))
                 if plan.values or (answer != "test" and _is_plain_request(question, entities)):
                     mismatch = _plain_plan_mismatch(entities, plan)

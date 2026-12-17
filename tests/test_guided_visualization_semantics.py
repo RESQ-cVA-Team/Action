@@ -63,7 +63,7 @@ class GuidedVisualizationSemanticsTests(unittest.TestCase):
         boolean = _guided_chart("BEFORE_ONSET_WARFARIN").semantics.splits[0]
         self.assertEqual((boolean.kind, boolean.field), ("BOOLEAN", "BEFORE_ONSET_WARFARIN"))
         nihss = _guided_chart("NIHSS").semantics.splits[0]
-        self.assertEqual([(b.min, b.max) for b in nihss.buckets], gv.GUIDED_BUCKETS["NIHSS"])
+        self.assertEqual([(b.min, b.max) for b in nihss.bands()], [(0, 1), (1, 5), (5, 16), (16, 21), (21, None)])
 
     def test_grouping_by_hospital_is_refused(self) -> None:
         dispatcher = _Dispatcher()

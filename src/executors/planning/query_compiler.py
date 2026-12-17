@@ -118,15 +118,11 @@ def _group_by_from_semantics(chart: S.ChartSpec) -> Optional[List[GroupBySpec]]:
             continue
 
         if kind == "AGE":
-            if not split.buckets:
-                raise ValueError("Semantic split kind AGE requires split.buckets")
-            groups.append(GroupByAge(buckets=split.buckets))
+            groups.append(GroupByAge(buckets=split.bands()))
             continue
 
         if kind == "NIHSS":
-            if not split.buckets:
-                raise ValueError("Semantic split kind NIHSS requires split.buckets")
-            groups.append(GroupByNIHSS(buckets=split.buckets))
+            groups.append(GroupByNIHSS(buckets=split.bands()))
             continue
 
         raise ValueError(f"Unsupported semantic split kind: {kind}")
@@ -149,6 +145,13 @@ def _resolve_server_groupby_field(spec: GroupBySpec) -> Optional[str]:
         if candidate in S.SPLIT_FIELDS["CANONICAL"]:
             return candidate
     return None
+
+
+def _band_filter(prop: str, band: S.Bucket) -> Any:
+    low = IntegerFilter(property=prop, operator=Operator("GE"), value=band.min)
+    if band.max is None:
+        return low
+    return LogicalFilter(operator="AND", children=[low, IntegerFilter(property=prop, operator=Operator("LT"), value=band.max)])
 
 
 class Dimension:
@@ -195,6 +198,8 @@ class Dimension:
             raw = getattr(val, "value", str(val))
             return get_stroke_label(str(raw).upper(), language)
         if isinstance(self.spec, (GroupByAge, GroupByNIHSS)):
+            if cat.max is None:
+                return f"{cat.min}+"
             # Whole numbers from min up to, not including, max.
             last = cat.max - 1
             return str(cat.min) if last <= cat.min else f"{cat.min}-{last}"
@@ -219,29 +224,9 @@ class Dimension:
             val = cat if isinstance(cat, StrokeType) else StrokeType(cat)
             return StrokeFilter(strokeType=val)
         if isinstance(self.spec, GroupByAge):
-            return LogicalFilter(
-                operator="AND",
-                children=[
-                    IntegerFilter(property="AGE", operator=Operator("GE"), value=cat.min),
-                    IntegerFilter(property="AGE", operator=Operator("LT"), value=cat.max),
-                ],
-            )
+            return _band_filter("AGE", cat)
         if isinstance(self.spec, GroupByNIHSS):
-            return LogicalFilter(
-                operator="AND",
-                children=[
-                    IntegerFilter(
-                        property="ADMISSION_NIHSS",
-                        operator=Operator("GE"),
-                        value=cat.min,
-                    ),
-                    IntegerFilter(
-                        property="ADMISSION_NIHSS",
-                        operator=Operator("LT"),
-                        value=cat.max,
-                    ),
-                ],
-            )
+            return _band_filter("ADMISSION_NIHSS", cat)
         if isinstance(self.spec, GroupByBoolean):
             return BooleanFilter(property=self.spec.boolean_type, value=bool(cat))
         return None
