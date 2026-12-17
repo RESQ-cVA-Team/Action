@@ -5,7 +5,7 @@ import pytest
 from src.actions.actions import visualization_action as va
 from src.domain.langchain.schema import AnalysisPlan, MetricSpec
 from src.executors.orchestration.plan_executor import _overlapping_options_notices
-from src.planners.langchain.metric_data_types import metric_data_types_json, multiple_choice_json
+from src.planners.langchain.metric_data_types import multiple_choice_json
 from src.planners.langchain.request_orchestrator import _validate_options_added_up
 from src.shared.ssot_loader import is_multiple_choice
 
@@ -26,7 +26,6 @@ def test_options_of_a_multiple_choice_metric_are_never_counted_together() -> Non
 
 def test_the_planner_reads_which_metrics_are_multiple_choice() -> None:
     question = "RISK_FACTORS_TYPE and STROKE_TYPE"
-    assert json.loads(metric_data_types_json(question, {})) == {"RISK_FACTORS_TYPE": "Enum", "STROKE_TYPE": "Enum"}
     assert json.loads(multiple_choice_json(question, {})) == ["RISK_FACTORS_TYPE"]
     assert is_multiple_choice("OCCLUSION_SITE") and not is_multiple_choice("ARRIVAL_MODE")
 

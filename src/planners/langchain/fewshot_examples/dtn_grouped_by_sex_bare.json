@@ -3,16 +3,17 @@
   "user_utterance": "Show DTN grouped by sex",
   "entities_detected": {
     "metric": [
-      "DTN"
+      "DTN",
+      "SEX"
     ],
-    "chart_type": [
-      "LINE"
+    "group_by": [
+      "SEX_TYPE"
     ]
   },
   "assistant": {
     "charts": [
       {
-        "chart_type": "LINE",
+        "chart_type": "BAR",
         "semantics": {
           "intent": "COMPARISON",
           "measure": {

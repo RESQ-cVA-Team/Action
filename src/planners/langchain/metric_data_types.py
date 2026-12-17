@@ -6,6 +6,7 @@ from src.planners.langchain.option_names import names_in_question
 from src.shared.ssot_loader import get_enum_options, get_metric_data_type, is_multiple_choice
 
 _CODE = re.compile(r"\b[A-Z][A-Z0-9_]*\b")
+_ENUM = {"type": "Enum", "measure": "RATE, or COUNT when the user asks for numbers of cases"}
 
 
 def metric_data_types(question: str, entities: Dict[str, Any]) -> Dict[str, str]:
@@ -19,7 +20,9 @@ def metric_data_types(question: str, entities: Dict[str, Any]) -> Dict[str, str]
 
 
 def metric_data_types_json(question: str, entities: Dict[str, Any]) -> str:
-    return json.dumps(metric_data_types(question, entities))
+    """Each metric's data type, with the measure of an Enum metric beside it:
+    from the prompt's rules alone the planner sometimes charts counts."""
+    return json.dumps({code: _ENUM if data_type == "Enum" else {"type": data_type} for code, data_type in metric_data_types(question, entities).items()})
 
 
 def multiple_choice_json(question: str, entities: Dict[str, Any]) -> str:

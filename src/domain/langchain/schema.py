@@ -21,7 +21,7 @@ from src.domain.graphql.ssot_enums import (
 from src.domain.graphql.ssot_enums import (
     Operator as OperatorType,
 )
-from src.shared.ssot_loader import get_enum_options, get_metric_data_type, is_multiple_choice, resolve_metric
+from src.shared.ssot_loader import get_enum_options, get_metric_data_type, get_ssot_items, is_multiple_choice, resolve_metric
 
 
 def _deep_freeze(value: Any) -> Any:
@@ -546,12 +546,19 @@ _SPLIT_KIND_BY_GROUP_BY = {
 }
 
 
+# The fields a split of these kinds names: yes/no fields, and the groupings the data API takes.
+SPLIT_FIELDS: Dict[str, Set[str]] = {
+    "BOOLEAN": _enum_allowed_values(BooleanType),
+    "CANONICAL": {str(item["canonical"]) for item in get_ssot_items("GroupByType.yml") if item.get("supported_by") == "api"},
+}
+
+
 def split_kind_for_group_by(field: str) -> str:
     """The split kind that groups by a GroupByType field."""
     token = field.strip().upper()
     if token in _SPLIT_KIND_BY_GROUP_BY:
         return _SPLIT_KIND_BY_GROUP_BY[token]
-    if token in {item.value for item in BooleanType}:
+    if token in SPLIT_FIELDS["BOOLEAN"]:
         return "BOOLEAN"
     return "CANONICAL"
 
@@ -608,10 +615,16 @@ class SplitSpec(BaseModel):
 
     This is planner-facing semantics. Backend groupBy selection is handled by
     retrieval compilation and must not leak here.
+
+    A field outside SPLIT_FIELDS is a grouping the user asked for that no chart
+    can show (`unavailable_groupings`).
     """
 
     kind: str = _allowed(SplitKindType)
-    field: Optional[str] = None
+    field: Optional[str] = Field(
+        default=None,
+        json_schema_extra={"x-planner-type": ", ".join(f"for {kind} {'|'.join(sorted(fields))}" for kind, fields in sorted(SPLIT_FIELDS.items()))},
+    )
     categories: Optional[List[str]] = None
     buckets: Optional[List[Bucket]] = Field(
         default=None,
@@ -627,10 +640,19 @@ class SplitSpec(BaseModel):
 
     @model_validator(mode="after")
     def validate_field_requirements(self) -> "SplitSpec":
-        if self.kind in {"BOOLEAN", "CANONICAL"}:
+        if self.kind in SPLIT_FIELDS:
             if not isinstance(self.field, str) or not self.field.strip():
                 raise ValueError(f"split.field is required when split.kind is {self.kind}")
-            self.field = self.field.strip().upper()
+            self.field = self.field.strip()
+            if self.field.upper() in TIME_INTERVALS:
+                raise ValueError(f"A period is not a split: set semantics.time.grain to {self.field.upper()}.")
+            if self.field.upper() == "HOSPITAL":
+                raise ValueError("Hospitals are not a split: give each its own metric entry with its originScope.")
+            own_kind = split_kind_for_group_by(self.field)
+            if own_kind not in SPLIT_FIELDS or self.field.upper() in SPLIT_FIELDS[own_kind]:
+                self.field = self.field.upper()
+                if own_kind != self.kind:
+                    raise ValueError(f"A split by {self.field} has kind {own_kind}, not {self.kind}.")
         elif self.field is not None and not self.field.strip():
             self.field = None
 
@@ -643,6 +665,12 @@ class SplitSpec(BaseModel):
         elif self.buckets is not None and not self.buckets:
             self.buckets = None
         return self
+
+
+def unavailable_groupings(plan: "AnalysisPlan") -> List[str]:
+    """The groupings a plan's charts name that no split offers, in the user's words."""
+    splits = [split for chart in plan.charts or [] if chart.semantics for split in chart.semantics.splits or []]
+    return list(dict.fromkeys(split.field for split in splits if split.field and split.kind in SPLIT_FIELDS and split.field not in SPLIT_FIELDS[split.kind]))
 
 
 class AxisSemanticsSpec(BaseModel):

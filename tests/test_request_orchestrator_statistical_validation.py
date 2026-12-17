@@ -20,7 +20,7 @@ from src.domain.langchain.schema import (
 from src.planners.langchain.request_orchestrator import (
     VisualizationRequestOutcome,
     _detect_unsupported_risk_factor_filter,
-    _normalize_plan_semantic_splits,
+    _drop_self_splits,
     _validate_statistical_plan_readiness,
     orchestrate_visualization_request,
 )
@@ -41,9 +41,9 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 )
             ]
         )
-        self.assertIsNone(_normalize_plan_semantic_splits(plan).charts[0].semantics.splits)
+        self.assertIsNone(_drop_self_splits(plan).charts[0].semantics.splits)
 
-    def test_drops_redundant_canonical_stroke_type_self_split_before_returning_plan(self) -> None:
+    def test_drops_a_stroke_type_split_of_the_stroke_type_metric_before_returning_plan(self) -> None:
         plan = AnalysisPlan(
             charts=[
                 ChartSpec(
@@ -52,7 +52,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                     semantics=AnalysisSemanticsSpec(
                         intent="DISTRIBUTION",
                         measure=MeasureSemanticsSpec(type="DISTRIBUTION"),
-                        splits=[SplitSpec(kind="CANONICAL", field="STROKE_TYPE")],
+                        splits=[SplitSpec(kind="STROKE_TYPE")],
                     ),
                 )
             ]
