@@ -690,11 +690,14 @@ _KNOWN_UNSUPPORTED_STAT_TEST_NAMES = (
 )
 
 
+def _names_mann_whitney(question: str) -> bool:
+    question_norm = (question or "").lower()
+    return "mann-whitney" in question_norm or "mann whitney" in question_norm
+
+
 def _detect_unsupported_statistical_test(question: str) -> Optional[str]:
     question_norm = (question or "").strip().lower()
-    if not question_norm:
-        return None
-    if "mann-whitney" in question_norm or "mann whitney" in question_norm:
+    if not question_norm or _names_mann_whitney(question_norm):
         return None
     for name in _KNOWN_UNSUPPORTED_STAT_TEST_NAMES:
         if name in question_norm:
@@ -1612,6 +1615,9 @@ def _apply_decision_safeguards(
     # contradicts ENTITIES_JSON itself (see _drop_falsely_missing_fields).
     if outcome.decision != "proceed" and outcome.missing_fields:
         corrected_missing = _drop_falsely_missing_fields(outcome.missing_fields, entities)
+        # The NLU can miss a test the question names ("Mann-Whitneyho test").
+        if _names_mann_whitney(question):
+            corrected_missing = [field for field in corrected_missing if field.strip().lower() != "statistical_test_type"]
         if not corrected_missing:
             return VisualizationRequestOutcome(
                 decision="proceed",
