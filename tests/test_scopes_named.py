@@ -15,6 +15,9 @@ def test_all_hospitals_is_named_in_every_language() -> None:
         "Show the median DTN per quarter in 2025 for all hospitals",
         "Zobraz medián DTN pro všechny nemocnice",
         "Δείξε τον διάμεσο DTN για όλα τα νοσοκομεία",
+        "Ukaž DTN všech nemocnic",
+        "Vývoj DTN ve všech nemocnicích",
+        "Διάμεσος DTN όλων των νοσοκομείων",
     ):
         assert json.loads(scopes_named_json(question)) == ["all_accessible"], question
 
