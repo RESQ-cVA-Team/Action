@@ -159,6 +159,7 @@
       "no": "όχι",
       "label_yes": "Ναι",
       "label_no": "Όχι",
+      "label_unknown": "Άγνωστο",
       "filter_field": {
         "age": "ηλικία",
         "nihss": "NIHSS",
