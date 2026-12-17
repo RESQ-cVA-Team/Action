@@ -697,11 +697,16 @@ def _filter_leaves(node: Any) -> List[Any]:
     return [] if node is None else [node]
 
 
-def selects_unrecorded_sex(plan: "AnalysisPlan") -> bool:
-    """Whether a plan filters on patients whose sex isn't recorded."""
+def plan_filters(plan: "AnalysisPlan") -> List[Any]:
+    """Every single filter in a plan, those inside And, Or and Not included."""
     tests = plan.statistical_tests or []
     filtered = [*(plan.charts or []), *(plan.values or []), *tests, *(cohort for test in tests for cohort in test.metrics)]
-    return any(isinstance(leaf, SexFilter) and leaf.value == UNSELECTABLE_SEX for entry in filtered for leaf in _filter_leaves(entry.filters))
+    return [leaf for entry in filtered for leaf in _filter_leaves(entry.filters)]
+
+
+def selects_unrecorded_sex(plan: "AnalysisPlan") -> bool:
+    """Whether a plan filters on patients whose sex isn't recorded."""
+    return any(isinstance(leaf, SexFilter) and leaf.value == UNSELECTABLE_SEX for leaf in plan_filters(plan))
 
 
 class AxisSemanticsSpec(PlanModel):
