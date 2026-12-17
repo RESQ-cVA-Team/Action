@@ -153,25 +153,6 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
             "smoker",
         )
 
-    def test_clarifies_when_statistical_entities_do_not_define_two_cohorts(self) -> None:
-        with patch(
-            "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
-        ):
-            outcome = orchestrate_visualization_request(
-                question="Run a Mann-Whitney U test for DTN between Aalborg University - Hospital and Kronborg Castle Hospital",
-                entities={
-                    "statistical_test_type": "MANN_WHITNEY_U_TEST",
-                    "metric": "DTN",
-                    "date": ["2024-01-01", "2026-12-31"],
-                },
-                include_plan=True,
-            )
-
-        self.assertEqual(outcome.decision, "clarify")
-        self.assertEqual(outcome.reason, "missing_statistical_cohorts")
-        self.assertIn("two explicit cohorts", outcome.message or "")
-
     def test_proceeds_to_planning_when_entities_define_two_cohorts(self) -> None:
         plan = AnalysisPlan(
             statistical_tests=[
@@ -196,7 +177,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -230,7 +211,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -265,7 +246,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -329,7 +310,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -348,46 +329,6 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         self.assertEqual(outcome.decision, "proceed")
         self.assertIsNotNone(outcome.plan)
 
-    def test_clarifies_when_question_mentions_provider_group_but_entities_only_have_provider_ids(self) -> None:
-        with patch(
-            "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
-        ):
-            outcome = orchestrate_visualization_request(
-                question="Run a Mann-Whitney U test for DTN between provider group 289 and provider group 252",
-                entities={
-                    "statistical_test_type": "MANN_WHITNEY_U_TEST",
-                    "metric": "DTN",
-                    "provider_id": ["provider 289", "provider 252"],
-                    "date": ["2023-01-01", "2023-12-31"],
-                },
-                include_plan=True,
-            )
-
-        self.assertEqual(outcome.decision, "clarify")
-        self.assertEqual(outcome.reason, "missing_provider_group_cohorts")
-        self.assertIn("provider groups", outcome.message or "")
-
-    def test_clarifies_when_question_mentions_provider_but_entities_only_have_provider_group_ids(self) -> None:
-        with patch(
-            "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
-        ):
-            outcome = orchestrate_visualization_request(
-                question="Run a Mann-Whitney U test for DTN between provider 289 and provider 252",
-                entities={
-                    "statistical_test_type": "MANN_WHITNEY_U_TEST",
-                    "metric": "DTN",
-                    "group_id": ["provider group 289", "provider group 252"],
-                    "date": ["2023-01-01", "2023-12-31"],
-                },
-                include_plan=True,
-            )
-
-        self.assertEqual(outcome.decision, "clarify")
-        self.assertEqual(outcome.reason, "missing_provider_cohorts")
-        self.assertIn("providers", outcome.message or "")
-
     def test_proceeds_for_periods_as_cohorts(self) -> None:
         origin = DataOriginSpec(providerId=[279])
 
@@ -403,7 +344,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
             with (
                 patch(
                     "src.planners.langchain.request_orchestrator._decision_stage",
-                    return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                    return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
                 ),
                 patch(
                     "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -415,24 +356,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
             self.assertEqual(outcome.decision, "proceed", question)
             self.assertIsNotNone(outcome.plan)
 
-    def test_still_clarifies_for_single_iso_date_range_without_cohorts(self) -> None:
-        with patch(
-            "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
-        ):
-            outcome = orchestrate_visualization_request(
-                question="Run Mann-Whitney U for DTN from 2025-01-01 to 2025-12-31",
-                entities={
-                    "metric": ["DTN"],
-                    "date": ["2025-01-01", "2025-12-31"],
-                },
-                include_plan=True,
-            )
-
-        self.assertEqual(outcome.decision, "clarify")
-        self.assertEqual(outcome.reason, "missing_statistical_cohorts")
-
-    def test_clarifies_when_statistical_cohorts_are_only_in_free_text(self) -> None:
+    def test_proceeds_for_cohorts_only_the_planner_finds(self) -> None:
         plan = AnalysisPlan(
             statistical_tests=[
                 StatisticalTestSpec(
@@ -458,7 +382,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",
@@ -473,8 +397,8 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
                 include_plan=True,
             )
 
-        self.assertEqual(outcome.decision, "clarify")
-        self.assertEqual(outcome.reason, "missing_statistical_cohorts")
+        self.assertEqual(outcome.decision, "proceed")
+        self.assertIsNotNone(outcome.plan)
 
     def test_proceeds_when_scope_entities_define_statistical_cohorts(self) -> None:
         plan = AnalysisPlan(
@@ -502,7 +426,7 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         with (
             patch(
                 "src.planners.langchain.request_orchestrator._decision_stage",
-                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
+                return_value=VisualizationRequestOutcome(decision="proceed", reason="ok", answer="test"),
             ),
             patch(
                 "src.planners.langchain.request_orchestrator.generate_analysis_plan",

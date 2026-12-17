@@ -11,7 +11,7 @@ _CHART = {"charts": [{"chart_type": "LINE", "metrics": [{"metric": "DTN"}], "sem
 _VALUE = {"values": [{"metric": "DTN", "measure": {"type": "MEDIAN"}}]}
 
 
-def _planned(replies: List[dict], answer: Any) -> tuple[AnalysisPlan, List[str]]:
+def _planned(replies: List[dict], answer: Any, question: str = "What is my median DTN?", entities: Any = None) -> tuple[AnalysisPlan, List[str]]:
     sent = iter(replies)
     feedback: List[str] = []
 
@@ -21,7 +21,7 @@ def _planned(replies: List[dict], answer: Any) -> tuple[AnalysisPlan, List[str]]
         return AnalysisPlan.model_validate(next(sent)).model_dump_json()
 
     with patch.object(pipeline, "_invoke_with_timeout", side_effect=invoke):
-        plan = pipeline.generate_analysis_plan("What is my median DTN?", {"metric": "DTN", "sex": "MALE"}, "en", answer=answer)
+        plan = pipeline.generate_analysis_plan(question, entities or {"metric": "DTN", "sex": "MALE"}, "en", answer=answer)
     return plan, feedback
 
 
@@ -33,6 +33,16 @@ def test_values_come_only_when_the_answer_is_a_number() -> None:
     # A test that is not supported falls back to charts.
     plan, feedback = _planned([_CHART], "test")
     assert plan.answer == "chart" and feedback == [""]
+
+
+def test_a_test_asked_for_without_its_name_is_kept() -> None:
+    cohorts = [{"metric": "DTN", "filters": {"type": "SexFilter", "value": value}} for value in ("MALE", "FEMALE")]
+    test = {"statistical_tests": [{"test_type": "MANN_WHITNEY_U_TEST", "metrics": cohorts}]}
+    question = "Je rozdíl v DTN mezi muži a ženami statisticky významný?"
+    plan, feedback = _planned([test], "test", question, {"metric": "DTN"})
+    assert plan.answer == "test" and feedback == [""]
+    plan, feedback = _planned([test, _CHART], "chart", "Porovnej DTN mužů a žen", {"metric": "DTN"})
+    assert plan.answer == "chart" and "a statistical test that was not requested" in feedback[1]
 
 
 def test_the_decision_names_the_answer_form_whatever_it_decides() -> None:
@@ -84,3 +94,11 @@ def test_the_examples_preview_selects_as_the_planner_does() -> None:
     for answer in ("chart", "number"):
         previewed = {item["name"] for item in pipeline.score_few_shot_examples(question, entities, answer) if item["selected"]}
         assert previewed == {example["name"] for example in _select_few_shot_examples(question, entities, pipeline._MAX_FEW_SHOTS, answer)}, answer
+
+
+def test_only_a_test_ranks_the_test_examples_higher() -> None:
+    question, entities = "Compare DTN for my hospital against the national average", {"metric": "DTN"}
+    scores = {answer: {item["name"]: item["total"] for item in pipeline.score_few_shot_examples(question, entities, answer)} for answer in ("chart", "test")}
+    for example in get_few_shot_examples():
+        gain = scores["test"][example["name"]] - scores["chart"][example["name"]]
+        assert gain == (pipeline._FEWSHOT_INTENT_WEIGHT if example["answer"] == "test" else 0), example["name"]

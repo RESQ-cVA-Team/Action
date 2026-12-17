@@ -59,14 +59,7 @@ class ScopeGroupingCohortValidationTests(unittest.TestCase):
         )
         self.assertIsNone(outcome)
 
-    def test_statistical_test_requests_are_left_to_cohort_validation(self) -> None:
-        outcome = _validate_scope_grouping_cohorts(
-            "Run a mann-whitney test on dtn per hospital",
-            {"metric": "DTN", "statistical_test_type": "MANN_WHITNEY"},
-        )
-        self.assertIsNone(outcome)
-
-    def test_chart_request_is_validated_even_when_wording_trips_stat_test_scan(self) -> None:
+    def test_a_comparison_per_hospital_asks_for_the_hospitals(self) -> None:
         self._assert_clarifies(
             "Compare dtn per hospital using a bar chart",
             {"chart_type": "BAR", "metric": "DTN"},

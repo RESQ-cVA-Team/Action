@@ -40,19 +40,6 @@ _FEWSHOT_INTENT_WEIGHT = 8.0
 # An example of the same kind of metric (Enum or Numeric) shows how that kind is planned.
 _FEWSHOT_DATA_TYPE_WEIGHT = 10.0
 
-# Shared with request_orchestrator.py's _has_statistical_test_signal() so both
-# places that heuristically detect "does this question want a stat test"
-# agree on the same phrase list, instead of maintaining two that can drift.
-_STAT_TEST_KEYWORDS = (
-    "statistical test",
-    "mann-whitney",
-    "mann whitney",
-    "compare",
-    "significant",
-    "significance",
-    "difference between",
-)
-
 _INTENT_KEYWORDS: Dict[str, List[str]] = {
     "chart_line": ["line", "trend"],
     "chart_bar": ["bar", "column"],
@@ -60,7 +47,6 @@ _INTENT_KEYWORDS: Dict[str, List[str]] = {
     "distribution": ["distribution", "histogram", "violin", "box"],
     "time": ["over time", "last ", "monthly", "weekly", "yearly", "time series"],
     "group_by": [" by ", "grouped by", "split by"],
-    "stat_test": list(_STAT_TEST_KEYWORDS),
 }
 
 _SUPPORTED_STAT_TESTS = ["MANN_WHITNEY_U_TEST"]
@@ -346,7 +332,7 @@ def _metric_data_types(entities: Dict[str, Any]) -> set[str]:
     return {data_type for metric in _entity_values((entities or {}).get("metric")) if (data_type := get_metric_data_type(metric))}
 
 
-def _match_score(question: str, entities: Dict[str, Any], example: FewShotExample) -> MatchScoreBreakdown:
+def _match_score(question: str, entities: Dict[str, Any], example: FewShotExample, answer: AnswerForm) -> MatchScoreBreakdown:
     query_text = f"{question}\n{json.dumps(entities, ensure_ascii=False, sort_keys=True)}"
     query_tokens = _tokenize(query_text)
     ex_text = example["user"]
@@ -367,7 +353,8 @@ def _match_score(question: str, entities: Dict[str, Any], example: FewShotExampl
 
     query_intent = _intent_features(query_text)
     example_intent = _intent_features(ex_text)
-    intent_score = float(len(query_intent & example_intent)) * _FEWSHOT_INTENT_WEIGHT
+    both_tests = answer == "test" and example["answer"] == "test"
+    intent_score = float(len(query_intent & example_intent) + both_tests) * _FEWSHOT_INTENT_WEIGHT
 
     data_type_score = float(len(_metric_data_types(entities) & _metric_data_types(example["entities"]))) * _FEWSHOT_DATA_TYPE_WEIGHT
 
@@ -386,7 +373,7 @@ def _select_few_shot_examples(question: str, entities: Dict[str, Any], max_items
         return []
 
     capped = max(1, min(max_items, len(few_shot_examples)))
-    scored = [(_match_score(question, entities, ex)["total"], idx, ex) for idx, ex in enumerate(few_shot_examples)]
+    scored = [(_match_score(question, entities, ex, answer)["total"], idx, ex) for idx, ex in enumerate(few_shot_examples)]
     scored.sort(key=lambda item: (item[0], -item[1]), reverse=True)
     # If all scores are zero, preserve deterministic default ordering from examples.py.
     ranked = few_shot_examples if scored[0][0] <= 0 else [item[2] for item in scored]
@@ -409,7 +396,7 @@ def score_few_shot_examples(question: str, entities: Dict[str, Any], answer: Ans
     """
     selected_names = {ex["name"] for ex in _select_few_shot_examples(question, entities, _MAX_FEW_SHOTS, answer)}
     scored = [
-        {"name": ex["name"], "selected": ex["name"] in selected_names, **_match_score(question, entities, ex)}
+        {"name": ex["name"], "selected": ex["name"] in selected_names, **_match_score(question, entities, ex, answer)}
         for ex in few_shot_examples
     ]
     scored.sort(key=lambda item: item["total"], reverse=True)
@@ -607,7 +594,7 @@ def generate_analysis_plan(
                 _assert_value_dates_are_stated(plan, question)
                 _assert_value_range_is_stated(plan, question)
                 _assert_categories_are_the_options_named(plan, options_named(question, entities, language))
-                if plan.values or _is_plain_request(question, entities):
+                if plan.values or (answer != "test" and _is_plain_request(question, entities)):
                     mismatch = _plain_plan_mismatch(entities, plan)
                     if mismatch:
                         raise ValueError(f"Plan does not match the request: {mismatch}")

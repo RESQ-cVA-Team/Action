@@ -1,6 +1,6 @@
 {
   "category": "statistical_tests",
-  "user_utterance": "Compare DTN between my hospital and the national mean",
+  "user_utterance": "Is the difference in DTN between my hospital and the national mean significant?",
   "entities_detected": {
     "metric": [
       "DTN"
@@ -8,9 +8,6 @@
     "scope": [
       "mine",
       "country_average"
-    ],
-    "statistical_test_type": [
-      "MANN_WHITNEY_U_TEST"
     ]
   },
   "assistant": {

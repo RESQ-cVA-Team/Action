@@ -20,6 +20,10 @@ def _make_mw_plan() -> AnalysisPlan:
     )
 
 
+def _make_plan_without_cohorts() -> AnalysisPlan:
+    return AnalysisPlan(statistical_tests=[StatisticalTestSpec(test_type="MANN_WHITNEY_U_TEST", metrics=[CohortSpec(metric="DTN")])])
+
+
 class PromptContractStatisticalScenarioTests(unittest.TestCase):
     def test_missing_cohort_clarification_scenario(self) -> None:
         scenarios = load_scenarios("prompt_contract_statistical_scenarios.json")
@@ -28,6 +32,7 @@ class PromptContractStatisticalScenarioTests(unittest.TestCase):
         outcome = run_orchestrator(
             prompt=str(missing["prompt"]),
             entities=dict(missing["entities"]),
+            plan=_make_plan_without_cohorts(),
         )
 
         self.assertEqual(outcome.decision, "clarify")
@@ -58,6 +63,7 @@ class PromptContractStatisticalScenarioTests(unittest.TestCase):
         first_outcome = run_orchestrator(
             prompt=str(turns[0]["prompt"]),
             entities=dict(turns[0]["entities"]),
+            plan=_make_plan_without_cohorts(),
         )
         self.assertEqual(first_outcome.decision, "clarify")
         self.assertEqual(first_outcome.reason, "missing_statistical_cohorts")
@@ -70,35 +76,6 @@ class PromptContractStatisticalScenarioTests(unittest.TestCase):
         self.assertEqual(second_outcome.decision, "proceed")
         self.assertEqual(second_outcome.reason, "all_required_fields_present")
         self.assertIsNotNone(second_outcome.plan)
-
-    def test_provider_group_phrase_missing_second_group_clarifies(self) -> None:
-        scenarios = load_scenarios("prompt_contract_statistical_scenarios.json")
-        scenario = next(item for item in scenarios if item["id"] == "mw_provider_group_phrase_missing_second_group")
-
-        outcome = run_orchestrator(
-            prompt=str(scenario["prompt"]),
-            entities=dict(scenario["entities"]),
-        )
-
-        self.assertEqual(outcome.decision, "clarify")
-        self.assertEqual(outcome.reason, "missing_provider_group_cohorts")
-        self.assertEqual(outcome.clarification_type, "analysis_plan")
-        self.assertIn("provider-group cohorts", outcome.message or "")
-
-    def test_provider_phrase_missing_second_provider_clarifies(self) -> None:
-        scenarios = load_scenarios("prompt_contract_statistical_scenarios.json")
-        scenario = next(item for item in scenarios if item["id"] == "mw_provider_phrase_missing_second_provider")
-
-        outcome = run_orchestrator(
-            prompt=str(scenario["prompt"]),
-            entities=dict(scenario["entities"]),
-        )
-
-        self.assertEqual(outcome.decision, "clarify")
-        self.assertEqual(outcome.reason, "missing_provider_cohorts")
-        self.assertEqual(outcome.clarification_type, "analysis_plan")
-        self.assertIn("provider cohorts", outcome.message or "")
-
 
 if __name__ == "__main__":
     unittest.main()
