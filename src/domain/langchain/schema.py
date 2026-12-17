@@ -314,7 +314,7 @@ class Bucket(BaseModel):
 
     Attributes:
         min: Minimum value of the bucket (inclusive).
-        max: Maximum value of the bucket (inclusive).
+        max: Upper bound of the bucket (exclusive).
     """
 
     min: int
