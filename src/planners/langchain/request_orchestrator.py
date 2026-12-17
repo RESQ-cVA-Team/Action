@@ -21,7 +21,6 @@ from src.domain.langchain.schema import (
     ChartType,
     CohortSpec,
     MetricSpec,
-    OriginScopeSpec,
     TimeSemanticsSpec,
     ValueSpec,
     overlapping_options,
@@ -187,6 +186,7 @@ _COUNTRY_GROUPING_HINTS = (
     "κατά χώρ",
 )
 _MINE_SCOPE_TOKENS = {"mine", "my", "our", "ours", "my hospital", "our hospital"}
+_ALL_SCOPE_TOKENS = {"all", "all hospitals", "all accessible"}
 _SCOPE_GROUPING_MESSAGES = {
     "hospital": ("Grouping by hospital needs the hospitals to compare. Name them, for example 'my hospital vs <hospital name>', or ask for 'my hospital vs country average'."),
     "country": ("Grouping by country needs the countries to compare. Name them, for example 'Czech Republic vs Spain', or ask for 'my hospital vs country average'."),
@@ -851,6 +851,10 @@ def _option_key_named(metric_code: str, text: str) -> Optional[str]:
 _ALL_ACCESSIBLE_SCOPE = re.compile(r'"(?:scopeType|scope_type)":\s*"all_accessible"', re.IGNORECASE)
 
 
+def _scope_references(entities: Dict[str, Any]) -> List[str]:
+    return _extract_string_list(entities.get("hospital_scope_reference")) + _extract_string_list(entities.get("scope"))
+
+
 def _drop_unrequested_all_hospitals_scopes(plan: AnalysisPlan, question: str, entities: Dict[str, Any]) -> AnalysisPlan:
     """The planner writes an all_accessible scope where no hospital is named
     (a test of two stroke types, a test on a chart of my hospital); every
@@ -860,7 +864,7 @@ def _drop_unrequested_all_hospitals_scopes(plan: AnalysisPlan, question: str, en
     scope."""
     previous_plan = question.split(NEWEST_INSTRUCTION)[0] if NEWEST_INSTRUCTION in (question or "") else ""
     if (
-        any(scope.scope_type == "all_accessible" for scope in _extract_semantic_scopes(entities))
+        any(ref.strip().lower() in _ALL_SCOPE_TOKENS for ref in _scope_references(entities))
         or names_all_hospitals(question)
         or _ALL_ACCESSIBLE_SCOPE.search(previous_plan)
     ):
@@ -1193,8 +1197,7 @@ def _hospital_cohorts_named(entities: Dict[str, Any]) -> bool:
             return True
     # Only a reference to a specific hospital counts; "all hospitals" is a
     # single aggregated scope, not a set of cohorts.
-    scope_refs = _extract_string_list(entities.get("hospital_scope_reference")) + _extract_string_list(entities.get("scope"))
-    return any(ref.strip().lower() in _MINE_SCOPE_TOKENS for ref in scope_refs)
+    return any(ref.strip().lower() in _MINE_SCOPE_TOKENS for ref in _scope_references(entities))
 
 
 def _country_cohorts_named(entities: Dict[str, Any]) -> bool:
@@ -1266,58 +1269,6 @@ def _validate_group_by_support(question: str, entities: Dict[str, Any]) -> Optio
         clarification_options=[],
         missing_fields=[],
     )
-
-
-def _coerce_origin_scope(scope_type: str, value: Any = None, label: Optional[str] = None, country_code: Optional[str] = None) -> OriginScopeSpec:
-    payload: Dict[str, Any] = {"scopeType": scope_type}
-    if value is not None:
-        payload["value"] = value
-    if label is not None:
-        payload["label"] = label
-    if country_code is not None:
-        payload["countryCode"] = country_code
-    return OriginScopeSpec.model_validate(payload)
-
-
-def _extract_semantic_scopes(entities: Dict[str, Any]) -> List[OriginScopeSpec]:
-    scopes: List[OriginScopeSpec] = []
-
-    if entities.get("mine"):
-        scopes.append(_coerce_origin_scope("mine", label="mine"))
-
-    scope_refs = _extract_string_list(entities.get("hospital_scope_reference")) + _extract_string_list(entities.get("scope"))
-    for scope_ref in scope_refs:
-        normalized = scope_ref.strip().lower()
-        if normalized in {"mine", "my hospital", "our hospital", "ours"}:
-            scopes.append(_coerce_origin_scope("mine", label="mine"))
-        elif normalized in {"all", "all hospitals", "all accessible"}:
-            scopes.append(_coerce_origin_scope("all_accessible", label="all accessible"))
-
-    hospital_names = _extract_string_list(entities.get("hospital_name"))
-    for hospital_name in hospital_names:
-        scopes.append(_coerce_origin_scope("provider_name", value=hospital_name, label=hospital_name))
-
-    provider_names = _extract_string_list(entities.get("provider_name"))
-    for provider_name in provider_names:
-        scopes.append(_coerce_origin_scope("provider_name", value=provider_name, label=provider_name))
-
-    provider_group_names = _extract_string_list(entities.get("provider_group_name"))
-    for provider_group_name in provider_group_names:
-        scopes.append(_coerce_origin_scope("provider_group_name", value=provider_group_name, label=provider_group_name))
-
-    country_codes = _extract_string_list(entities.get("country_code"))
-    for country_code in country_codes:
-        scopes.append(_coerce_origin_scope("country_code", value=country_code, country_code=country_code, label=country_code))
-
-    if entities.get("country_average"):
-        country_average_values = _extract_string_list(entities.get("country_average"))
-        if country_average_values:
-            for country_code in country_average_values:
-                scopes.append(_coerce_origin_scope("country_average", value=country_code, country_code=country_code, label=country_code))
-        else:
-            scopes.append(_coerce_origin_scope("country_average", label="country average"))
-
-    return scopes
 
 
 def _cohort(metric: Optional[CohortSpec]) -> Optional[Dict[str, Any]]:
