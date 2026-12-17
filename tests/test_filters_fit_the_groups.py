@@ -46,6 +46,45 @@ def test_two_values_of_one_attribute_are_sent_back(plan: dict[str, object]) -> N
         _assert_filters_fit_the_groups(AnalysisPlan.model_validate(plan))
 
 
+def _or(*members: object) -> dict[str, object]:
+    return {"type": "OrFilter", "or_": list(members)}
+
+
+def _age(operator: str, value: int, type_: str = "AgeFilter") -> dict[str, object]:
+    return {"type": type_, "operator": operator, "value": value}
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        _value(_and(_age("GE", 70), _age("LT", 70))),
+        _value(_and(_age("GT", 70), _age("LE", 70))),
+        _chart(_and(ISCHEMIC, _and(_age("GE", 60), _age("LE", 40)))),
+        _chart(_and(_age("GT", 15, "NIHSSFilter"), _age("LT", 15, "NIHSSFilter"))),
+        _test(_age("GE", 65), _age("LT", 65), None),
+        _value(_or(_age("GE", 6, "NIHSSFilter"), _age("LE", 15, "NIHSSFilter"))),
+        _chart(_and(ISCHEMIC, _or(_age("LE", 5), _age("GE", 6), _age("GE", 16)))),
+    ],
+)
+def test_a_range_of_nobody_or_everybody_is_sent_back(plan: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="(no|every) patient has (AGE|NIHSS)"):
+        _assert_filters_fit_the_groups(AnalysisPlan.model_validate(plan))
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        _value(_and(_age("GE", 40), _age("LE", 60))),
+        _value(_and(_age("GE", 40), _age("LE", 40))),
+        _value(_and(_age("GE", 60), _age("LT", 10, "NIHSSFilter"))),
+        _value(_or(_age("LT", 40), _age("GE", 60))),
+        _test(None, _age("GE", 65), _age("LT", 65)),
+    ],
+)
+def test_a_range_of_some_patients_passes(plan: dict[str, object]) -> None:
+    _assert_filters_fit_the_groups(AnalysisPlan.model_validate(plan))
+
+
 @pytest.mark.parametrize(
     "plan",
     [
