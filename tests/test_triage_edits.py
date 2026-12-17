@@ -68,6 +68,16 @@ class TriageEditTests(unittest.TestCase):
                 outcome, _ = self._triage(question, {"metric": "DTN"}, None, answer_form=form)
                 self.assertEqual(outcome.reason, reason)
 
+    def test_a_test_named_in_the_question_is_not_asked_for(self) -> None:
+        for question, missing, decision in [
+            ("Proveď Mann-Whitneyho test pro DTN", ["statistical_test_type"], "proceed"),
+            ("Proveď Mann-Whitneyho test pro DTN", ["statistical_cohorts"], "clarify"),
+            ("Proveď ANOVU pro DTN", ["statistical_test_type"], "clarify"),
+        ]:
+            with self.subTest(question=question, missing=missing):
+                outcome, _ = self._triage(question, {"metric": "DTN"}, None, decision="clarify", reason="missing_required_fields", missing_fields=missing, answer_form="test")
+                self.assertEqual(outcome.decision, decision)
+
     def test_the_validators_skip_what_the_assistant_asked(self) -> None:
         question = (
             "Show DTN per hospital\n"
