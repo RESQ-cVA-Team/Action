@@ -466,7 +466,11 @@ def _decision_text(outcome: VisualizationRequestOutcome, language: str, default_
     reason_key = _REASON_TEXT_KEYS.get(outcome.reason)
     if reason_key:
         return translate(reason_key, language=language)
-    return message or outcome.message or translate(default_key, language=language)
+    if message:
+        return message
+    if outcome.notice is not None:
+        return translate(outcome.notice.key, language=language, params=outcome.notice.params)
+    return outcome.message or translate(default_key, language=language)
 
 
 def _extract_bot_custom_payload(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:

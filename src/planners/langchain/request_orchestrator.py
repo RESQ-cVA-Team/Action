@@ -699,29 +699,13 @@ def _question_mentions_provider_group(question: str) -> bool:
     return any(hint in low for hint in _PROVIDER_GROUP_HINTS)
 
 
-# Test names other than Mann-Whitney that SSOT/StatisticalTestType.yml has no entry
-# for at all -- not a partial gap, these tests have zero execution support anywhere
-# in the pipeline. Listed here purely so an explicit ask for one of them can be
-# rejected immediately with an accurate name, instead of silently reaching the
-# LLM planner, which has no valid schema representation for them either and
-# only fails after several retries with a generic, unhelpful message.
-_KNOWN_UNSUPPORTED_STAT_TEST_NAMES = (
-    "wilcoxon",
-    "student's t",
-    "paired t-test",
-    "paired t test",
-    "t-test",
-    "t test",
-    "chi-square",
-    "chi square",
-    "anova",
-    "kruskal-wallis",
-    "kruskal wallis",
-    "spearman",
-    "pearson",
-    "fisher's exact",
-    "fisher exact",
-    "kolmogorov",
+# Tests other than Mann-Whitney, which the SSOT doesn't list since nothing runs them,
+# as whole words in English, Czech and Greek, any ending ("ANOVU", "Wilcoxonův").
+_UNSUPPORTED_TEST_NAMES = re.compile(
+    r"(?<!\w)(?:t[- ](?:test|τεστ)\w*|τεστ t\b|student\S*\s+t\b|chi[- ]?squ\w*|chi[²2]|χ[²2]|ch[ií][- ]kvadr\w*|χι[- ]τετράγων\w*"
+    r"|anov\w*|wilcoxon\w*|kruskal[\w-]*(?: wallis\w*)?|friedman\w*|spearman\w*|pearson\w*|kendall\S*\s+(?:tau|τ)\b|mcnemar\w*"
+    r"|fisher\S*\s+(?:exact|exakt|přesn|test|τεστ)\w*|(?:ακριβ\w*\s+)?τεστ\s+(?:του\s+)?fisher\b|kolmogorov[\w-]*|shapiro[\w-]*|levene\w*|log[- ]?rank\w*)",
+    re.IGNORECASE,
 )
 
 
@@ -731,13 +715,11 @@ def _names_mann_whitney(question: str) -> bool:
 
 
 def _detect_unsupported_statistical_test(question: str) -> Optional[str]:
-    question_norm = (question or "").strip().lower()
-    if not question_norm or _names_mann_whitney(question_norm):
+    """The name of a test that can't run, in the user's words."""
+    if _names_mann_whitney(question):
         return None
-    for name in _KNOWN_UNSUPPORTED_STAT_TEST_NAMES:
-        if name in question_norm:
-            return name
-    return None
+    named = _UNSUPPORTED_TEST_NAMES.search(question or "")
+    return named[0] if named else None
 
 
 def _validate_statistical_test_support(question: str) -> Optional[VisualizationRequestOutcome]:
@@ -748,7 +730,7 @@ def _validate_statistical_test_support(question: str) -> Optional[VisualizationR
     return VisualizationRequestOutcome(
         decision="reject",
         reason="unsupported_statistical_test",
-        message=(f"I can't run a {unsupported_name} test yet -- Mann-Whitney U is the only statistical test currently supported. Ask me to compare two cohorts with a Mann-Whitney U test instead."),
+        notice=Notice(key="action.visualization.test_unavailable", params={"name": unsupported_name}),
         clarification_type=None,
         clarification_options=[],
         missing_fields=[],

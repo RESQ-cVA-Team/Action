@@ -27,6 +27,7 @@
       "next_metric_payload_clear": "Update visualization to use {metric} with no filters",
       "grouping_unavailable": "I can't group a chart by \"{names}\". Available groupings: sex, stroke type, age, NIHSS at admission, EMS prenotification, first contact place, IVT department, INR mode, thrombolysis, thrombectomy, medication before onset, or a period such as quarter.",
       "filter_unavailable": "I can't pick out patients by \"{names}\". I can by age, NIHSS at admission, sex, stroke type, thrombolysis, thrombectomy and medication before onset.",
+      "test_unavailable": "I can't run \"{name}\". The one statistical test I can run is Mann-Whitney U: it compares a measure between two groups of patients, for example two hospitals, two periods, or women and men.",
       "sex_not_selectable": "I can't pick out patients whose sex isn't recorded: the data service can't select them. To see how many there are, ask for a chart of \"{metric}\".",
       "pie_of_overlapping_options": "{metric}: a case can have several options, so their shares overlap and can add up to more than 100 %. A pie chart would show them as parts of one whole, which they aren't. A bar chart shows each option's share of the cases.",
       "waterfall_of_overlapping_options": "{metric}: a case can have several options, so their shares overlap and can add up to more than 100 %. A waterfall chart would add them up into one total, counting those cases more than once. A bar chart shows each option's share of the cases.",
