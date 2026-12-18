@@ -115,6 +115,15 @@ def _extract_json_block(text: str) -> str:
     return candidate[start : end + 1]
 
 
+def _without_repeats(pairs: List[tuple[str, Any]]) -> Dict[str, Any]:
+    """A JSON object, where a name given twice would count only the last time."""
+    result = dict(pairs)
+    repeated = sorted({name for name in result if sum(name == given for given, _ in pairs) > 1})
+    if repeated:
+        raise ValueError(f"{', '.join(repeated)} is given more than once in the same object. Give it once; filters that all apply go together in one AndFilter.")
+    return result
+
+
 def _coerce_analysis_plan(response: Any) -> AnalysisPlan:
     import json
 
@@ -126,7 +135,7 @@ def _coerce_analysis_plan(response: Any) -> AnalysisPlan:
 
     text = _extract_text(response)
     json_block = _extract_json_block(text)
-    parsed = json.loads(json_block)
+    parsed = json.loads(json_block, object_pairs_hook=_without_repeats)
     if not isinstance(parsed, dict):
         raise ValueError("Model output JSON must be an object")
     return AnalysisPlan.model_validate(parsed)
