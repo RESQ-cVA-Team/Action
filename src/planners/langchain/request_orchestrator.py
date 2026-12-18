@@ -340,6 +340,8 @@ def _coerce_options(raw: Any) -> List[str]:
 
 
 def _normalized_metric_clarification_options(entities: Dict[str, Any]) -> List[str]:
+    """The metrics a request could be about: a metric it is grouped by is not
+    one beside another ("DTN by age")."""
     metric_meta = ssot_loader.get_metric_metadata()
     options: List[str] = []
     seen: set[str] = set()
@@ -349,7 +351,8 @@ def _normalized_metric_clarification_options(entities: Dict[str, Any]) -> List[s
             continue
         seen.add(canonical)
         options.append(canonical)
-    return options
+    grouped = _grouped_metrics(entities)
+    return [code for code in options if code not in grouped] or options
 
 
 def _is_missing_chart_type_only(missing_fields: List[str]) -> bool:
@@ -681,12 +684,12 @@ def _range_the_clarification_is_about(outcome: VisualizationRequestOutcome, enti
     return None
 
 
-def _names_a_metric(option: str) -> bool:
+def _metric_code(option: str) -> Optional[str]:
     token = option.strip().upper().replace(" ", "_")
     if token in ssot_loader.get_metric_metadata():
-        return True
+        return token
     entry = ssot_loader.get_metric_text_lookup().get(ssot_loader.normalize_metric_text_key(option))
-    return isinstance(entry, dict) and bool(entry.get("canonical"))
+    return str(entry["canonical"]).upper() if isinstance(entry, dict) and entry.get("canonical") else None
 
 
 def _question_mentions_provider_group(question: str) -> bool:
@@ -1529,11 +1532,11 @@ def _apply_decision_safeguards(
     entities: Dict[str, Any],
     pending_clarification: Optional[Dict[str, Any]],
 ) -> VisualizationRequestOutcome:
-    # Deterministic safeguard: reason taxonomy is authoritative. If the model
-    # says missing_required_fields but emits reject, normalize to clarify.
+    # Deterministic safeguard: reason taxonomy is authoritative. A reject for a
+    # missing field or an ambiguity is a question, so a clarify.
     reason_norm = outcome.reason.strip().lower().replace(" ", "_")
     asked_for_a_test = outcome.answer == "test"
-    if outcome.decision == "reject" and reason_norm == "missing_required_fields":
+    if outcome.decision == "reject" and reason_norm in {"missing_required_fields", "ambiguous_request"}:
         outcome = VisualizationRequestOutcome(
             decision="clarify",
             reason=outcome.reason,
@@ -1557,15 +1560,20 @@ def _apply_decision_safeguards(
     # Deterministic safeguard: a metric question nobody can answer. Observed
     # live with STROKE_TYPE resolved: "which metric, ISHEMIC_STROKES or
     # PERCENT_ISCHEMIC_STROKES?", neither of which exists. One resolved
-    # metric and no real alternative on offer leaves nothing to clarify.
+    # metric and no real alternative on offer leaves nothing to clarify. The
+    # groups of "by age 18-40, 41-60 and over 60" and AGE itself are none, and
+    # a question about them without options has nothing to choose from.
     clarification_type_norm = (outcome.clarification_type or "").strip().lower()
-    asks_for_metric = clarification_type_norm == "metric" or (not clarification_type_norm and reason_norm == "ambiguous_request" and bool(outcome.clarification_options))
+    grouped = _grouped_metrics(entities)
+    asks_for_metric = clarification_type_norm in {"metric", "metric_choice"} or (
+        not clarification_type_norm and reason_norm == "ambiguous_request" and bool(outcome.clarification_options or grouped & {"AGE", "ADMISSION_NIHSS"})
+    )
     if (
         outcome.decision == "clarify"
         and asks_for_metric
         and not outcome.missing_fields
         and len(metric_clarification_options) == 1
-        and not any(_names_a_metric(option) for option in outcome.clarification_options)
+        and not {_metric_code(option) for option in outcome.clarification_options} - {None, *metric_clarification_options} - grouped
     ):
         logger.info("Metric clarification offers no real metric; proceeding with %s", metric_clarification_options[0], extra={"options": outcome.clarification_options})
         return VisualizationRequestOutcome(
