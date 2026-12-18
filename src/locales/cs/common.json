@@ -27,6 +27,7 @@
       "next_metric_payload_clear": "Zobraz stejný graf pro {metric} bez filtrů",
       "grouping_unavailable": "Graf nejde seskupit podle „{names}“. Dostupná seskupení: pohlaví, typ mrtvice, věk, NIHSS při přijetí, předběžné oznámení záchranné služby, místo prvního kontaktu, oddělení IVT, metoda měření INR, trombolýza, trombektomie, léky před nástupem příznaků nebo období, například čtvrtletí.",
       "filter_unavailable": "Pacienty nemohu vybrat podle „{names}“. Mohu je vybrat podle věku, NIHSS při přijetí, pohlaví, typu mrtvice, trombolýzy, trombektomie a léků před nástupem příznaků.",
+      "test_unavailable": "„{name}“ spustit nemohu. Ze statistických testů umím jen Mannův-Whitneyův U test: porovná ukazatel mezi dvěma skupinami pacientů, například dvěma nemocnicemi, dvěma obdobími nebo ženami a muži.",
       "sex_not_selectable": "Pacienty bez zaznamenaného pohlaví nemohu vybrat, protože to datová služba neumožňuje. Kolik jich je, ukáže graf metriky „{metric}“.",
       "pie_of_overlapping_options": "{metric}: jeden případ může mít více možností, takže se jejich podíly překrývají a dohromady mohou přesáhnout 100 %. Koláčový graf by je ukázal jako části jednoho celku, kterými nejsou. Sloupcový graf ukáže podíl případů u každé možnosti.",
       "waterfall_of_overlapping_options": "{metric}: jeden případ může mít více možností, takže se jejich podíly překrývají a dohromady mohou přesáhnout 100 %. Waterfall chart by je sečetl do jednoho součtu a tyto případy by započítal víckrát. Sloupcový graf ukáže podíl případů u každé možnosti.",
