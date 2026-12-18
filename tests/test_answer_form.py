@@ -21,7 +21,7 @@ def _planned(replies: List[dict], answer: Any, question: str = "What is my media
         return AnalysisPlan.model_validate(next(sent)).model_dump_json()
 
     with patch.object(pipeline, "_invoke_with_timeout", side_effect=invoke):
-        plan = pipeline.generate_analysis_plan(question, entities or {"metric": "DTN", "sex": "MALE"}, "en", answer=answer)
+        plan = pipeline.generate_analysis_plan(question, entities or {"metric": "DTN", "hospital_scope_reference": "MY"}, "en", answer=answer)
     return plan, feedback
 
 

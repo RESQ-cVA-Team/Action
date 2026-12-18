@@ -78,7 +78,7 @@ def test_a_plain_request_retries_a_mismatch() -> None:
 
 
 def test_a_request_that_is_not_plain_is_planned_in_one_call() -> None:
-    plan, labels = _planner_calls([_plan_json("LINE", "DTN")], "Show DTN per quarter for female patients over 60", {"metric": "DTN", "sex": "FEMALE", "age_lower": 60})
+    plan, labels = _planner_calls([_plan_json("LINE", "DTN")], "Show DTN per quarter for my hospital since 2024", {"metric": "DTN", "hospital_scope_reference": "MY", "date": "2024"})
     assert plan.charts is not None and plan.charts[0].metrics[0].metric == "DTN"
     assert labels == ["plan_chain_attempt_1"]
 

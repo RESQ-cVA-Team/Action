@@ -26,6 +26,7 @@ from src.planners.langchain.llm_factory import create_chat_llm, get_llm_provider
 from src.planners.langchain.metric_data_types import metric_data_types_json, metric_options_json, multiple_choice_json, options_named, options_named_json
 from src.planners.langchain.scope_names import scopes_named_json
 from src.planners.langchain.prompt_loader import load_prompt_text
+from src.planners.langchain.stated_conditions import conditions_left_out
 from src.shared.ssot_loader import get_metric_data_type
 from src.util import env
 from src.util.llm_usage import record_llm_call
@@ -673,6 +674,9 @@ def generate_analysis_plan(
                 _assert_value_dates_are_stated(plan, question)
                 _assert_value_range_is_stated(plan, question)
                 _assert_filters_fit_the_groups(plan)
+                left_out = conditions_left_out(plan, question, entities)
+                if left_out:
+                    raise ValueError(f"The user asks about only some patients, but nothing in the plan uses {' or '.join(left_out)}. Filters that all apply go together in one AndFilter.")
                 _assert_categories_are_the_options_named(plan, options_named(question, entities, language))
                 if plan.values or (answer != "test" and _is_plain_request(question, entities)):
                     mismatch = _plain_plan_mismatch(entities, plan)

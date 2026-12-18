@@ -1,0 +1,44 @@
+{
+  "user_utterance": "What is the median DTN of women between 55 and 75?",
+  "entities_detected": {
+    "metric": [
+      "DTN"
+    ],
+    "sex": [
+      "FEMALE"
+    ],
+    "age": [
+      "55",
+      "75"
+    ]
+  },
+  "assistant": {
+    "values": [
+      {
+        "metric": "DTN",
+        "measure": {
+          "type": "MEDIAN"
+        },
+        "filters": {
+          "type": "AndFilter",
+          "and_": [
+            {
+              "type": "SexFilter",
+              "value": "FEMALE"
+            },
+            {
+              "type": "AgeFilter",
+              "operator": "GE",
+              "value": 55
+            },
+            {
+              "type": "AgeFilter",
+              "operator": "LE",
+              "value": 75
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
