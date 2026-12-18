@@ -52,9 +52,9 @@ class ChartTextTests(unittest.TestCase):
         self.assertTrue(dimension.label_for(False, "el").endswith(": Όχι"))
 
     def test_a_band_names_the_values_it_counts(self) -> None:
-        bands = [Bucket(min=0, max=1), Bucket(min=1, max=5), Bucket(min=80, max=120)]
+        bands = [Bucket(min=0, max=1), Bucket(min=1, max=5), Bucket(min=50, max=65), Bucket(min=80)]
         dimension = Dimension(GroupByAge(buckets=bands))
-        self.assertEqual([dimension.label_for(band, "en") for band in bands], ["0", "1-4", "80-119"])
+        self.assertEqual([dimension.label_for(band, "en") for band in bands], ["0", "1-4", "50-64", "80+"])
 
 
 class ScopeNameTests(unittest.TestCase):

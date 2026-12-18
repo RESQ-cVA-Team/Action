@@ -321,11 +321,17 @@ class Bucket(PlanModel):
 
     Attributes:
         min: Minimum value of the bucket (inclusive).
-        max: Upper bound of the bucket (exclusive).
+        max: Upper bound of the bucket (exclusive). None = everyone from min up.
     """
 
     min: int
-    max: int
+    max: Optional[int] = None
+
+
+# Age and NIHSS bands of a chart that names none, by lower bound. The last one is open.
+STANDARD_BANDS = {"AGE": (0, 50, 65, 80), "NIHSS": (0, 1, 5, 16, 21)}
+# Bands of one size start from 0 and below these; the last one is open.
+_LAST_BAND_STARTS_BELOW = {"AGE": 100, "NIHSS": 43}
 
 
 class GroupByAge(HashableBaseModel):
@@ -637,10 +643,8 @@ class SplitSpec(PlanModel):
         json_schema_extra={"x-planner-type": ", ".join(f"for {kind} {'|'.join(sorted(fields))}" for kind, fields in sorted(SPLIT_FIELDS.items()))},
     )
     categories: Optional[List[str]] = None
-    buckets: Optional[List[Bucket]] = Field(
-        default=None,
-        description="Explicit numeric buckets for AGE/NIHSS splits, e.g. [{min:0,max:10}, {min:10,max:20}].",
-    )
+    buckets: Optional[List[Bucket]] = Field(default=None, description="The AGE/NIHSS bands the user names.")
+    bucket_size: Optional[int] = Field(default=None, gt=0, description="Size of same-size AGE/NIHSS bands.")
 
     @field_validator("kind")
     def validate_kind(cls, v: str) -> str:
@@ -668,19 +672,24 @@ class SplitSpec(PlanModel):
             self.field = None
 
         if self.kind in {"AGE", "NIHSS"}:
-            if not self.buckets:
-                raise ValueError(f"split.buckets is required when split.kind is {self.kind}")
-            for bucket in self.buckets:
-                if bucket.min >= bucket.max:
+            if self.buckets and self.bucket_size:
+                raise ValueError("Give split.buckets for bands the user names or split.bucket_size for bands of one size, not both.")
+            for bucket in self.buckets or []:
+                if bucket.max is not None and bucket.min >= bucket.max:
                     raise ValueError("Each split.buckets entry requires min < max.")
-        elif self.buckets is not None and not self.buckets:
-            self.buckets = None
         if self.kind == "SEX" and self.categories:
             self.categories = [category.strip().upper() for category in self.categories]
             selectable = _enum_allowed_values(SexType) - {UNSELECTABLE_SEX}
             if not selectable.issuperset(self.categories):
                 raise ValueError(f"A split by sex has the categories {', '.join(sorted(selectable))}: give the ones the user names, or leave categories out.")
         return self
+
+    def bands(self) -> List[Bucket]:
+        """The bands of an AGE or NIHSS split."""
+        if self.buckets:
+            return self.buckets
+        starts = list(range(0, _LAST_BAND_STARTS_BELOW[self.kind], self.bucket_size)) if self.bucket_size else list(STANDARD_BANDS[self.kind])
+        return [Bucket(min=start, max=end) for start, end in zip(starts, [*starts[1:], None])]
 
 
 def unavailable_groupings(plan: "AnalysisPlan") -> List[str]:

@@ -1,6 +1,6 @@
 {
   "category": "splits",
-  "user_utterance": "Show me a bar chart of DTN grouped by NIHSS score, split into 0-10 and 10-25",
+  "user_utterance": "Show me a bar chart of DTN grouped by NIHSS score: 0-4, 5-15 and 16 or more",
   "entities_detected": {
     "metric": [
       "DTN"
@@ -29,11 +29,14 @@
               "buckets": [
                 {
                   "min": 0,
-                  "max": 10
+                  "max": 5
                 },
                 {
-                  "min": 10,
-                  "max": 25
+                  "min": 5,
+                  "max": 16
+                },
+                {
+                  "min": 16
                 }
               ]
             }

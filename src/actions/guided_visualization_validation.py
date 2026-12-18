@@ -31,12 +31,6 @@ SKIP_TOKENS = {
     "let's skip that step",
 }
 
-# Age and NIHSS bands of a guided chart, each [min, max).
-GUIDED_BUCKETS = {
-    "AGE": [(0, 50), (50, 65), (65, 80), (80, 120)],
-    "NIHSS": [(0, 1), (1, 5), (5, 16), (16, 21), (21, 43)],
-}
-
 
 class DispatcherLike(Protocol):
     def utter_message(self, text: Optional[str] = None, **kwargs: Any) -> None: ...
@@ -385,9 +379,6 @@ def _semantic_grouping(group_by_value: Optional[str]) -> tuple[Optional[S.TimeSe
         return S.TimeSemanticsSpec(grain=token), None
 
     kind = S.split_kind_for_group_by(token)
-    if kind in GUIDED_BUCKETS:
-        buckets = [S.Bucket(min=low, max=high) for low, high in GUIDED_BUCKETS[kind]]
-        return None, [S.SplitSpec(kind=kind, buckets=buckets)]
     field = token if kind in {"BOOLEAN", "CANONICAL"} else None
     return None, [S.SplitSpec(kind=kind, field=field)]
 
