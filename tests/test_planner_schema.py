@@ -1,4 +1,7 @@
-from src.domain.langchain.schema import AnalysisPlan
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from src.domain.langchain.schema import AnalysisPlan, FilterNode
 from src.planners.langchain.pipeline import SCHEMA_DESCRIPTION, plan_prompt
 
 
@@ -25,3 +28,9 @@ def test_the_schema_reaches_the_planner_prompt_as_written() -> None:
     inputs = {name: "" for name in plan_prompt.input_variables}
     prompt = "\n".join(str(message.content) for message in plan_prompt.format_messages(**inputs))
     assert SCHEMA_DESCRIPTION in prompt
+
+
+def test_an_invalid_filter_is_reported_for_its_own_type() -> None:
+    with pytest.raises(ValidationError) as error:
+        TypeAdapter(FilterNode).validate_python({"type": "AndFilter", "and_": [{"type": "NIHSSFilter", "value": 10}]})
+    assert [(".".join(map(str, e["loc"])), e["msg"]) for e in error.value.errors()] == [("AndFilter.and_.0.NIHSSFilter.operator", "Field required")]

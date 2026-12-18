@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Set, Union, cast
+from typing import Annotated, Any, Dict, List, Literal, Optional, Set, Union, cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -265,15 +265,19 @@ class BooleanFilter(PlanModel):
         return v_norm
 
 
-FilterNode = Union[
-    AndFilter,
-    OrFilter,
-    NotFilter,
-    AgeFilter,
-    NIHSSFilter,
-    SexFilter,
-    StrokeFilter,
-    BooleanFilter,
+FilterNode = Annotated[
+    Union[
+        AndFilter,
+        OrFilter,
+        NotFilter,
+        AgeFilter,
+        NIHSSFilter,
+        SexFilter,
+        StrokeFilter,
+        BooleanFilter,
+    ],
+    # An invalid filter is reported for its own type, not once for every type.
+    Field(discriminator="type"),
 ]
 
 
