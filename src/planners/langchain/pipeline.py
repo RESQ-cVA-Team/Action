@@ -19,11 +19,12 @@ from typing import (
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
-from src.domain.langchain.schema import COMPARE_PATIENT_GROUPS, AgeFilter, AnalysisPlan, AndFilter, AnswerForm, FilterNode, NIHSSFilter, OrFilter, SexFilter, StrokeFilter
+from src.domain.langchain.schema import COMPARE_PATIENT_GROUPS, AgeFilter, AnalysisPlan, AndFilter, AnswerForm, FilterNode, NIHSSFilter, OrFilter, SexFilter, StrokeFilter, plan_filters, unavailable_filters, unavailable_groupings
 from src.planners.langchain.examples import FewShotExample, get_few_shot_examples
 from src.planners.langchain.llm_errors import is_llm_service_error
 from src.planners.langchain.llm_factory import create_chat_llm, get_llm_provider
 from src.planners.langchain.metric_data_types import metric_data_types_json, metric_options_json, multiple_choice_json, options_named, options_named_json
+from src.planners.langchain.option_names import is_on_discharge_nihss, names_nihss, names_only_discharge_nihss
 from src.planners.langchain.scope_names import scopes_named_json
 from src.planners.langchain.prompt_loader import load_prompt_text
 from src.planners.langchain.stated_conditions import conditions_left_out
@@ -244,6 +245,30 @@ def _assert_bands_meet(plan: AnalysisPlan) -> None:
                     f"Invalid AnalysisPlan: patients with {split.kind} {band.max} are in no band, because max is the first value above a band. "
                     f'For {band.min}-{band.max} give {{"min": {band.min}, "max": {above.min}}}, and the same for every other band with an upper end.'
                 )
+
+
+def _assert_nihss_is_meant(plan: AnalysisPlan, question: str, language: Optional[str]) -> None:
+    """The data service filters and groups by the NIHSS at admission only."""
+    for leaf in plan_filters(plan):
+        if not isinstance(leaf, NIHSSFilter):
+            continue
+        if not names_nihss(question, language):
+            meant = "the user names no NIHSS"
+        elif is_on_discharge_nihss(question, leaf.value, language):
+            meant = "the user means the NIHSS at discharge"
+        else:
+            continue
+        raise ValueError(
+            f"Invalid AnalysisPlan: NIHSSFilter {leaf.value:g} is the NIHSS at admission, but {meant}. "
+            "Give that condition as an UnavailableFilter with the user's words as its name."
+        )
+    for chart in plan.charts or []:
+        by_nihss = any(split.kind == "NIHSS" for split in (chart.semantics.splits if chart.semantics else None) or [])
+        if by_nihss and any(metric.metric != "DISCHARGE_NIHSS" for metric in chart.metrics) and names_only_discharge_nihss(question, language):
+            raise ValueError(
+                "Invalid AnalysisPlan: a split of kind NIHSS groups by the NIHSS at admission, but the user names the NIHSS at discharge. "
+                "Give that split kind CANONICAL with the user's words for it as its field."
+            )
 
 
 def _assert_range_selects(required: Sequence[FilterNode], as_number: bool) -> None:
@@ -687,15 +712,18 @@ def generate_analysis_plan(
                 _assert_value_dates_are_stated(plan, question)
                 _assert_value_range_is_stated(plan, question)
                 _assert_filters_fit_the_groups(plan)
-                left_out = conditions_left_out(plan, question, entities)
-                if left_out:
-                    raise ValueError(f"The user asks about only some patients, but nothing in the plan uses {' or '.join(left_out)}. Filters that all apply go together in one AndFilter.")
                 _assert_bands_meet(plan)
-                _assert_categories_are_the_options_named(plan, options_named(question, entities, language))
-                if plan.values or (answer != "test" and _is_plain_request(question, entities)):
-                    mismatch = _plain_plan_mismatch(entities, plan)
-                    if mismatch:
-                        raise ValueError(f"Plan does not match the request: {mismatch}")
+                _assert_nihss_is_meant(plan, question, language)
+                # A plan that names something unavailable is not run: the user is told so.
+                if not (unavailable_filters(plan) or unavailable_groupings(plan)):
+                    left_out = conditions_left_out(plan, question, entities)
+                    if left_out:
+                        raise ValueError(f"The user asks about only some patients, but nothing in the plan uses {' or '.join(left_out)}. Filters that all apply go together in one AndFilter.")
+                    _assert_categories_are_the_options_named(plan, options_named(question, entities, language))
+                    if plan.values or (answer != "test" and _is_plain_request(question, entities)):
+                        mismatch = _plain_plan_mismatch(entities, plan)
+                        if mismatch:
+                            raise ValueError(f"Plan does not match the request: {mismatch}")
             # A plan failure (bad JSON, the schema, a check) is a ValueError and is retried;
             # anything else (a timeout, a bug) is not. An LLM service error is not retried either.
             except ValueError as exc:

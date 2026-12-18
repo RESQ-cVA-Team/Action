@@ -19,7 +19,6 @@ from src.domain.langchain.schema import (
 )
 from src.planners.langchain.request_orchestrator import (
     VisualizationRequestOutcome,
-    _detect_unsupported_risk_factor_filter,
     _drop_self_splits,
     _validate_statistical_plan_readiness,
     orchestrate_visualization_request,
@@ -80,78 +79,6 @@ class RequestOrchestratorStatisticalValidationTests(unittest.TestCase):
         chart = outcome.plan.charts[0]
         assert chart.semantics is not None
         self.assertIsNone(chart.semantics.splits)
-
-    def test_allows_valid_vte_intervention_metrics_as_standalone_metrics(self) -> None:
-        for metric in [
-            "VTE_INTERVENTION_AIS",
-            "VTE_INTERVENTION_ICH",
-            "VTE_INTERVENTION_TYPE_AIS",
-            "VTE_INTERVENTION_TYPE_ICH",
-        ]:
-            self.assertIsNone(
-                _detect_unsupported_risk_factor_filter(
-                    f"Show me a line graph of {metric}, DTO/Orchestration Error",
-                    {"metric": [metric]},
-                )
-            )
-
-    def test_allows_metric_synonyms_that_overlap_risk_factor_terms(self) -> None:
-        self.assertIsNone(
-            _detect_unsupported_risk_factor_filter(
-                "Show me anticoagulants for atrial fibrillation at discharge",
-                {"metric": ["DISCHARGE_ANTICOAGULANTS_AFIB"]},
-            )
-        )
-
-    def test_allows_metric_synonym_when_metric_entity_is_missing(self) -> None:
-        self.assertIsNone(
-            _detect_unsupported_risk_factor_filter(
-                "Show me a line graph of anticoagulants for atrial fibrillation at discharge",
-                {"chart_type": ["LINE"]},
-            )
-        )
-
-    def test_orchestration_does_not_reject_metric_synonym_when_metric_entity_is_missing(self) -> None:
-        question = "Show me a line graph of anticoagulants for atrial fibrillation at discharge"
-        with patch(
-            "src.planners.langchain.request_orchestrator._decision_stage",
-            return_value=VisualizationRequestOutcome(decision="proceed", reason="ok"),
-        ) as decision_stage:
-            outcome = orchestrate_visualization_request(
-                question=question,
-                entities={"chart_type": ["LINE"]},
-                include_plan=False,
-            )
-
-        self.assertEqual(outcome.decision, "proceed")
-        decision_stage.assert_called_once()
-
-    def test_still_rejects_incidental_risk_factor_filter_phrases(self) -> None:
-        self.assertEqual(
-            _detect_unsupported_risk_factor_filter(
-                "Show me a chart for patients with atrial fibrillation",
-                {"metric": ["DTN"]},
-            ),
-            "atrial fibrillation",
-        )
-
-    def test_still_rejects_unrelated_risk_factor_when_metric_synonym_is_present(self) -> None:
-        self.assertEqual(
-            _detect_unsupported_risk_factor_filter(
-                "Show me anticoagulants for atrial fibrillation at discharge for smokers",
-                {"metric": ["DISCHARGE_ANTICOAGULANTS_AFIB"]},
-            ),
-            "smoker",
-        )
-
-    def test_detects_unrelated_risk_factor_when_metric_entity_is_missing(self) -> None:
-        self.assertEqual(
-            _detect_unsupported_risk_factor_filter(
-                "Show me a line graph of anticoagulants for atrial fibrillation at discharge for smokers",
-                {"chart_type": ["LINE"]},
-            ),
-            "smoker",
-        )
 
     def test_proceeds_to_planning_when_entities_define_two_cohorts(self) -> None:
         plan = AnalysisPlan(

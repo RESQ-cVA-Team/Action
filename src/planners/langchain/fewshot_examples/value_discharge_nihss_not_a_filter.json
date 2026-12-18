@@ -1,0 +1,26 @@
+{
+  "user_utterance": "Median DTN of patients with a discharge NIHSS below 7",
+  "entities_detected": {
+    "metric": [
+      "DTN",
+      "DISCHARGE_NIHSS"
+    ],
+    "nihss": [
+      "7"
+    ]
+  },
+  "assistant": {
+    "values": [
+      {
+        "metric": "DTN",
+        "measure": {
+          "type": "MEDIAN"
+        },
+        "filters": {
+          "type": "UnavailableFilter",
+          "name": "a discharge NIHSS below 7"
+        }
+      }
+    ]
+  }
+}

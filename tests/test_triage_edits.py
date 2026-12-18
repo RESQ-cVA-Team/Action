@@ -24,11 +24,6 @@ class TriageEditTests(unittest.TestCase):
             outcome = _triage(question, entities, "en", [], None, edit_entities)
         return outcome, invoke
 
-    def test_an_edit_of_a_vte_chart_is_not_a_risk_factor_filter(self) -> None:
-        question = _follow_up("VTE_INTERVENTION_AIS", "as a bar chart")
-        outcome, _ = self._triage(question, {"chart_type": "BAR"}, {"metric": "VTE_INTERVENTION_AIS", "chart_type": "BAR"}, edits_previous_plan=True)
-        self.assertEqual((outcome.decision, outcome.edits_previous_plan), ("proceed", True))
-
     def test_an_edit_grouping_by_hospital_has_the_hospitals_it_inherits(self) -> None:
         question = _follow_up("DTN", "show it per hospital", scope=[{"scopeType": "mine"}, {"scopeType": "provider", "label": "Hospital Alpha"}])
         outcome, _ = self._triage(question, {"group_by": "HOSPITAL"}, {**_TWO_HOSPITALS, "group_by": "HOSPITAL"}, edits_previous_plan=True)

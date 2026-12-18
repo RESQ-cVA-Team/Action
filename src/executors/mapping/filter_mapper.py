@@ -33,4 +33,4 @@ def to_gql_filter(node: Optional[S.FilterNode]) -> Optional[Any]:
         case S.BooleanFilter(boolean_type=prop, value=val):
             return BooleanFilter(property=BooleanPropertyType(prop), value=val)
         case _:
-            return None
+            raise ValueError(f"No data API filter for {node.type}")

@@ -62,6 +62,35 @@ def user_words(question: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.startswith("The assistant asked:"))
 
 
+def _nihss_mentions(words: str, language: Optional[str]) -> List[tuple[int, bool]]:
+    """Where a normalized question says "NIHSS", and whether it is the one at discharge."""
+    discharge = [match.span() for pattern, _, named in _names(language) if "DISCHARGE_NIHSS" in named for match in pattern.finditer(words)]
+    return [(match.start(), any(start <= match.start() < end for start, end in discharge)) for match in re.finditer(r"(?<!\w)nihss(?!\w)", words)]
+
+
+def names_nihss(question: str, language: Optional[str]) -> bool:
+    """Whether a question, or the plan or the clarification it follows, speaks of the NIHSS."""
+    return "nihss" in question.lower() or "ADMISSION_NIHSS" in names_in_question(question, language)[0]
+
+
+def names_only_discharge_nihss(question: str, language: Optional[str]) -> bool:
+    mentions = _nihss_mentions(ssot_loader.normalize_metric_text_key(user_words(question)), language)
+    return bool(mentions) and all(at_discharge for _, at_discharge in mentions)
+
+
+def is_on_discharge_nihss(question: str, number: float, language: Optional[str]) -> bool:
+    """Whether the NIHSS the user puts a number on is the one at discharge:
+    5 in "discharge NIHSS under 5", not 15 in "discharge NIHSS of patients
+    with NIHSS above 15"."""
+    words = ssot_loader.normalize_metric_text_key(user_words(question))
+    # "Above 15" can be planned as 16 and over.
+    stated = min(re.finditer(r"\d+", words), key=lambda match: abs(int(match[0]) - number), default=None)
+    if stated is None or abs(int(stated[0]) - number) > 1:
+        return False
+    before = [at_discharge for position, at_discharge in _nihss_mentions(words, language) if position < stated.start()]
+    return bool(before) and before[-1]
+
+
 def names_in_question(question: str, language: Optional[str]) -> tuple[List[str], Dict[str, List[str]]]:
     """The metrics the user names by name, and those whose options the user
     names ("CT", "female patients", "ischemic strokes") with the option keys.

@@ -6,7 +6,6 @@ import time
 import re
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field
-from functools import lru_cache
 from threading import Lock
 from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, cast, get_args
 
@@ -25,6 +24,7 @@ from src.domain.langchain.schema import (
     ValueSpec,
     overlapping_options,
     selects_unrecorded_sex,
+    unavailable_filters,
     unavailable_groupings,
 )
 from src.planners.langchain.llm_errors import LLM_UNAVAILABLE, LLMTimeoutError, is_llm_service_error
@@ -1044,174 +1044,6 @@ def _drop_self_splits(plan: AnalysisPlan) -> AnalysisPlan:
     return plan
 
 
-@lru_cache(maxsize=1)
-def _risk_factor_filter_terms() -> Dict[str, str]:
-    """Map lowercase risk-factor keywords -> a human label, sourced from the SSOT
-    RISK_FACTORS_TYPE enum (MetricType.yml) rather than a hand-maintained list.
-
-    RISK_FACTORS_TYPE is real and queryable as a metric, but confirmed (via the
-    real GraphQL API's schema.gql: EnumCaseFilter only covers
-    strokeType/sexType/arrivalMode) to have zero filter-input support -- a
-    permanent third-party backend limitation, not an Action-side schema gap.
-    This powers a fast, accurate rejection when a risk factor is mentioned as a
-    filter/cohort qualifier on some other metric, instead of letting the LLM
-    planner hallucinate an invalid filter and fail slowly with a generic message.
-    """
-    terms: Dict[str, str] = {}
-    try:
-        items = ssot_loader.get_ssot_items("MetricType.yml")
-    except Exception:
-        return terms
-
-    risk_factors = next((item for item in items if item.get("canonical") == "RISK_FACTORS_TYPE"), None)
-    if not risk_factors:
-        return terms
-
-    for entry in risk_factors.get("Enum") or []:
-        key = str(entry.get("key") or "").strip()
-        if not key:
-            continue
-        core = key
-        for prefix in ("risk_", "before_onset_"):
-            if core.startswith(prefix):
-                core = core[len(prefix) :]
-        label = core.replace("_", " ").strip()
-        if label and len(label) >= 3:
-            terms.setdefault(label.lower(), label)
-
-    return terms
-
-
-def _requested_metric_text_spans(question: str, entities: Dict[str, Any]) -> List[tuple[int, int]]:
-    question_text = (question or "").strip().lower()
-    if not question_text:
-        return []
-
-    lookup = ssot_loader.get_metric_text_lookup()
-    question_norm = ssot_loader.normalize_metric_text_key(question_text)
-    metric_entries: Dict[str, Dict[str, Any]] = {}
-
-    for metric in _extract_string_list(entities.get("metric")):
-        metric_norm = ssot_loader.normalize_metric_text_key(metric)
-        if not metric_norm:
-            continue
-        entry = lookup.get(metric_norm)
-        canonical = entry.get("canonical") if entry is not None else None
-        if isinstance(canonical, str) and canonical.strip():
-            metric_entries.setdefault(canonical.strip().upper(), entry)
-
-    # Rasa may omit the metric entity even when the user uses an exact SSOT
-    # synonym. Recover only complete metric-text phrases present in the
-    # question so their overlapping risk-factor terms are protected.
-    for metric_text, entry in lookup.items():
-        if not re.search(r"(?<!\w)" + re.escape(metric_text) + r"(?!\w)", question_norm):
-            continue
-        canonical = entry.get("canonical")
-        if isinstance(canonical, str) and canonical.strip():
-            metric_entries.setdefault(canonical.strip().upper(), entry)
-
-    spans: List[tuple[int, int]] = []
-
-    for entry in metric_entries.values():
-        candidates: List[str] = []
-        canonical = entry.get("canonical")
-        if isinstance(canonical, str) and canonical.strip():
-            candidates.append(canonical.strip())
-
-        for synonym in cast(List[Any], entry.get("synonyms") or []):
-            if isinstance(synonym, str) and synonym.strip():
-                candidates.append(synonym.strip())
-
-        for candidate in candidates:
-            candidate_norm = ssot_loader.normalize_metric_text_key(candidate)
-            if not candidate_norm:
-                continue
-            parts = [re.escape(token) for token in candidate_norm.split() if token]
-            if not parts:
-                continue
-            pattern = re.compile(r"(?<!\w)" + r"\W+".join(parts) + r"(?!\w)")
-            for match in pattern.finditer(question_text):
-                spans.append(match.span())
-
-    unique_spans: List[tuple[int, int]] = []
-    seen: set[tuple[int, int]] = set()
-    for span in spans:
-        if span in seen:
-            continue
-        seen.add(span)
-        unique_spans.append(span)
-    return unique_spans
-
-
-def _span_overlaps(span_a: tuple[int, int], span_b: tuple[int, int]) -> bool:
-    return span_a[0] < span_b[1] and span_b[0] < span_a[1]
-
-
-def _detect_unsupported_risk_factor_filter(question: str, entities: Dict[str, Any]) -> Optional[str]:
-    question_norm = (question or "").strip().lower()
-    if not question_norm:
-        return None
-
-    # If the user is actually asking about risk factors as the metric itself
-    # (e.g. "show risk factor distribution"), that's fully supported -- only
-    # flag when a *different* metric is requested and a risk factor shows up
-    # as an incidental qualifier ("...for patients with hypertension").
-    metric_values = [m.upper() for m in _extract_string_list(entities.get("metric"))]
-    if "RISK_FACTORS_TYPE" in metric_values:
-        return None
-
-    # Valid standalone metrics can legitimately contain the VTE abbreviation in
-    # their canonical names (e.g. VTE_INTERVENTION_AIS). These must not be
-    # mistaken for a risk-factor filter phrase just because the word "vte" is
-    # present in the question.
-    for metric in metric_values:
-        if metric.startswith("VTE_"):
-            return None
-
-    protected_metric_spans = _requested_metric_text_spans(question, entities)
-
-    for term, label in _risk_factor_filter_terms().items():
-        # Leading boundary only (not trailing), so a plural like "smokers"
-        # still matches the SSOT term "smoker". Best-effort, not exhaustive --
-        # this is a fast path; anything it misses still falls through to the
-        # slower LLM plan-generation path, which fails safely via
-        # _build_empty_plan_clarification.
-        matches = list(re.finditer(r"\b" + re.escape(term), question_norm))
-        if not matches:
-            continue
-
-        has_non_metric_occurrence = False
-        for match in matches:
-            term_span = match.span()
-            if any(_span_overlaps(term_span, metric_span) for metric_span in protected_metric_spans):
-                continue
-            has_non_metric_occurrence = True
-            break
-
-        if has_non_metric_occurrence:
-            return label
-    return None
-
-
-def _validate_risk_factor_filter_support(question: str, entities: Dict[str, Any]) -> Optional[VisualizationRequestOutcome]:
-    label = _detect_unsupported_risk_factor_filter(question, entities)
-    if label is None:
-        return None
-
-    return VisualizationRequestOutcome(
-        decision="reject",
-        reason="unsupported_risk_factor_filter",
-        message=(
-            f"I can't filter by {label} yet -- risk factors like this are queryable as their own "
-            "metric, but the underlying data API has no way to use them as a filter on a different "
-            "metric. Ask me to chart risk factors directly instead, without combining it with another metric."
-        ),
-        clarification_type=None,
-        clarification_options=[],
-        missing_fields=[],
-    )
-
-
 def _requested_scope_grouping(question: str) -> Optional[str]:
     low = (question or "").strip().lower()
     if not low:
@@ -1367,6 +1199,19 @@ def _validate_groupings_are_available(plan: AnalysisPlan) -> Optional[Visualizat
         clarification_type="analysis_plan",
         clarification_options=[],
         notice=Notice(key="action.visualization.grouping_unavailable", params={"names": ", ".join(name.replace("_", " ").lower() for name in names)}),
+    )
+
+
+def _validate_filters_are_available(plan: AnalysisPlan) -> Optional[VisualizationRequestOutcome]:
+    names = unavailable_filters(plan)
+    if not names:
+        return None
+    return VisualizationRequestOutcome(
+        decision="clarify",
+        reason="unsupported_filter",
+        clarification_type="analysis_plan",
+        clarification_options=[],
+        notice=Notice(key="action.visualization.filter_unavailable", params={"names": ", ".join(names)}),
     )
 
 
@@ -1770,7 +1615,6 @@ def _validation_outcome(question: str, entities: Dict[str, Any], language: Optio
         lambda: _validate_metric_family_names_one(question, entities, language),
         lambda: _validate_option_words_name_one_metric(question, entities, language),
         lambda: _validate_statistical_test_support(words),
-        lambda: _validate_risk_factor_filter_support(words, entities),
     )
     return _first_outcome(validators)
 
@@ -1934,7 +1778,7 @@ def orchestrate_visualization_request(
                 logger.info("Returning statistical validation result")
                 return stats_validation
 
-            for unavailable in (_validate_groupings_are_available(plan), _validate_sex_is_selectable(plan, language)):
+            for unavailable in (_validate_filters_are_available(plan), _validate_groupings_are_available(plan), _validate_sex_is_selectable(plan, language)):
                 if unavailable is not None:
                     logger.info("Orchestrator clarify on the plan: %s", unavailable.reason)
                     return unavailable
